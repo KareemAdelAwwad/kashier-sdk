@@ -12,7 +12,7 @@ sources:
 companions: []
 after:
   - epic-01-core-client
-refined: false
+refined: true
 risk: medium
 ---
 
@@ -25,6 +25,23 @@ Deliver typed base Payment Sessions v3 creation (`POST /v3/payment/sessions` wit
 ## Outcome
 
 Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verify checkout return URL signatures in constant time without hitting Kashier's documented JavaScript `'null'` bug, advancing `UJ-1` and `UJ-2` checkout flows with verified wire types (`OKR-1`, `OKR-3`).
+
+## Requirements
+
+- R1 (parent R2, AD-2, AD-5, AD-10, OQ-1, OQ-3): Backends can create v3 Payment Sessions (`POST api/v3/payment/sessions` with dual `Authorization` + `api-key` headers) returning typed session payloads with `sessionUrl`, enforcing `ChargeCurrency` (`'EGP' | 'USD' | 'GBP' | 'EUR'`) separately from display-only `currencyConversionDefault`, typed `allowedMethods`/`defaultMethod`, `connectedAccount` as a `string` MID (`OQ-1`), required `customer` even without `saveCard`, raw (non-URI-encoded) `merchantRedirect`, accepted `type` (`'one-time' | 'external'`), and an extensible base session option shape ready for `epic-05-tokens-recurring` (`agreement`, `interactionSource`) — shown by offline contract tests against `E01`'s `OQ-1`/`OQ-3` fixtures verifying request serialization, dual-header auth, and raw-faithful response unwrapping.
+- R2 (parent R2, AD-2, AD-5): Backends can list Payment Sessions and inspect individual session payment status across all `14` `SessionStatus` values with raw-faithful wire keys and `"NA"` sentinel handling (`isNotApplicableSentinel` / `normalizeSentinel`), stripping runtime `undefined` query keys and returning HTTP `200` business-level outcomes without throwing — shown by offline contract tests covering list pagination preservation without double-nesting, all `14` `SessionStatus` states, `"NA"` sentinel fields, and query-param sanitization.
+- R3 (parent R2, AD-5): Consumers embedding Kashier Hosted Checkout in an iframe can type-check Kashier `window.postMessage` event payloads using exported TypeScript union types without runtime UI or framework dependencies — shown by strict Web-Standard TypeScript compilation (`0` `any`, `0` `node:*`/framework imports) and type/unit tests covering embedded checkout `postMessage` event shapes.
+- R4 (parent R2, AD-6, INV-3): Backends can verify Kashier redirect return URL signatures in constant time via async Web Crypto — exposed both on root `kashier-sdk` and on `client.sessions` — following the fixed 10-field non-alphabetical canonical order, coercing absent fields to literal `'null'`, excluding `mode` and `signature`, offering both boolean `verify*` and throwing `parse*`/`assert*` (`KashierSignatureError`) semantics, and documenting the wallet redirect `orderId` UUID mismatch (`windegp/wind-cloudflare#64`) with guidance to reconcile via `epic-03-orders-reconciliation` — shown by unit tests passing official and edge-case vectors (absent fields as `'null'`, malformed hex, tampered fields, excluded `mode`/`signature`) on Node 20+ and Bun.
+- R5 (parent R2, OKR-2, OKR-3): Developers and CI can verify `epic-02-payment-sessions` end to end via offline Node 20+ and Bun Vitest suites, dual ESM/CJS `tsdown` + `attw --pack .` + `publint` + zero-`node:*`/zero-`any` audits, and opt-in live test-mode sandbox integration tests (`test/integration/`) creating and inspecting real Kashier test sessions — shown by green offline suites and packaging audits plus an opt-in sandbox integration test that passes with `KASHIER_TEST_*` credentials and skips cleanly when absent.
+
+## Constraints
+
+- C1 (INV-1, AD-1): Strict tenant isolation — `client.sessions` uses the owning `Kashier` instance's private `#http` and credentials with zero module-level mutable state and zero `process.env` reads under `src/`.
+- C2 (INV-2, AD-3, AD-9): Zero runtime dependencies and Web Standards only — `0` external production dependencies and `0` `node:*` imports in `src/` and `dist/`.
+- C3 (INV-3, AD-6): Fail-closed async Web Crypto redirect verification — constant-time `crypto.subtle.verify`, strict 64-character hex validation, fixed 10-field non-alphabetical order, literal `'null'` coercion for absent fields, and `mode`/`signature` exclusion.
+- C4 (INV-4, AD-7): Safe financial retries — `POST /v3/payment/sessions` defaults to `0` retries and never emits a fabricated `Idempotency-Key` header; `GET` session list/status reads use `HttpClient`'s safe `GET` retry policy.
+- C5 (INV-5, AD-4): No secret leakage and truthful HTTP `200` handling — `Authorization`, `api-key`, and `paymentApiKey` are always redacted in errors and telemetry hooks; HTTP `200` business-level outcomes return typed payloads rather than throwing.
+- C6 (INV-6, AD-5, AD-9): Strict public types and raw wire fidelity — zero `any` in exported `.d.mts`/`.d.cts`, raw-faithful Kashier wire keys with explicit sentinel helpers, and clean `attw --pack .` + `publint` dual ESM/CJS exports.
 
 ## Done when
 
@@ -48,3 +65,4 @@ Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verif
 
 - Waits on `epic-01-core-client` because: Needs instantiable client, dual-host HTTP transport, Web Crypto HMAC engine, shared `ChargeCurrency` and `"NA"` sentinel helpers, opt-in sandbox harness, and sandbox probe outcomes for `OQ-1` and `OQ-3`.
 - Decision: 2026-11-29 — `OQ-1` and `OQ-3` settled by `E01` sandbox probe ADR (`docs/decisions/adr-sandbox-probe-wire-contracts.md`, fixtures in `test/contract/fixtures/probe-summary.json`): `POST api/v3/payment/sessions` requires `connectedAccount` as a `string` MID (`{ merchantId }` rejected with HTTP `400`), `customer` is required even without `saveCard`, `merchantRedirect` must be a raw URL (not URI-encoded), and both `type: "one-time"` and `type: "external"` are accepted.
+- Decision: 2026-11-29 — No `prd-epic` needed; Initiative PRD (`E02`, `UJ-1`, `UJ-2`, `OKR-1`, `OKR-3`, `INV-1`–`INV-6`), Architecture Spine (`AD-1`–`AD-6`, `AD-10`), and the `E01` sandbox probe ADR (`OQ-1`, `OQ-3`) already settle all `E02` product behavior, edge cases, and failure paths.

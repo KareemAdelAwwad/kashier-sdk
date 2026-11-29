@@ -9,11 +9,13 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
   - docs/decisions/adr-sandbox-probe-wire-contracts.md
-companions: []
+companions:
+  - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/arch-epic-payment-sessions.md
+  - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml
 after:
   - epic-01-core-client
 refined: true
-risk: medium
+risk: high
 ---
 
 # Payment Sessions & Checkout
@@ -57,8 +59,10 @@ Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verif
 ## References
 
 - parent — _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md, sections Requirements (R2), Constraints (C1–C6), Done when, Boundaries
-- prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, sections Shared nouns and seams, Journeys (UJ-1, UJ-2), Epic map (E02), Deferred decisions and risks (OQ-1, OQ-3)
-- architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1–AD-6, AD-10), Contract index, Capability map
+- prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, sections OKRs, Invariants, Shared nouns and seams, Journeys (UJ-1, UJ-2), Epic map (E02), Deferred decisions and risks (OQ-1, OQ-3)
+- architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1–AD-7, AD-9, AD-10), Consistency conventions, Contract index, Capability map
+- architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/arch-epic-payment-sessions.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-16–AD-19), Spine impact and deferred, Open questions (OQ-E02-1)
+- contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml, sections public_exports_delta, client_attachment, sessions_resource, domain_types, iframe_post_message, redirect_verification
 - decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-1, OQ-3
 
 ## Notes
@@ -66,3 +70,5 @@ Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verif
 - Waits on `epic-01-core-client` because: Needs instantiable client, dual-host HTTP transport, Web Crypto HMAC engine, shared `ChargeCurrency` and `"NA"` sentinel helpers, opt-in sandbox harness, and sandbox probe outcomes for `OQ-1` and `OQ-3`.
 - Decision: 2026-11-29 — `OQ-1` and `OQ-3` settled by `E01` sandbox probe ADR (`docs/decisions/adr-sandbox-probe-wire-contracts.md`, fixtures in `test/contract/fixtures/probe-summary.json`): `POST api/v3/payment/sessions` requires `connectedAccount` as a `string` MID (`{ merchantId }` rejected with HTTP `400`), `customer` is required even without `saveCard`, `merchantRedirect` must be a raw URL (not URI-encoded), and both `type: "one-time"` and `type: "external"` are accepted.
 - Decision: 2026-11-29 — No `prd-epic` needed; Initiative PRD (`E02`, `UJ-1`, `UJ-2`, `OKR-1`, `OKR-3`, `INV-1`–`INV-6`), Architecture Spine (`AD-1`–`AD-6`, `AD-10`), and the `E01` sandbox probe ADR (`OQ-1`, `OQ-3`) already settle all `E02` product behavior, edge cases, and failure paths.
+- Note: 2026-11-29 — Adopted Winston's finalized `arch-epic-payment-sessions.md` (`AD-16`–`AD-19`) and `contract.yaml` as companions; zero conflicts with `R1`–`R5` or `C1`–`C6`. External wire observation `OQ-E02-1` (live `GET /v3/payment/sessions` pagination envelope and `page`/`limit` query acceptance) is assigned to the `E02` opt-in sandbox integration story (`R5`) to confirm against `test-api.kashier.io` and record a sanitized fixture in `test/contract/fixtures/`.
+- Decision: 2026-11-29 — Approved 3-story linear split (`1` → `2` → `3`, pinning `1` after `1.1`, `1.2`, `1.3`) keeping offline Stories 1–2 decoupled from the live-sandbox HITL Story 3, elevating Story 2 to `risk: high` (constant-time redirect verification under `INV-3`/`AD-18`), keeping `plan_checkpoint = true` on all three entries, and detailing all three Refined Stories at epic inception.

@@ -267,7 +267,7 @@ Cross-epic contracts live in each owning epic's `arch-epic` folder and are popul
 
 | Contract | Status | Owning Epic | Canonical Path |
 | :--- | :--- | :---: | :--- |
-| Core Transport, Auth, Crypto & Error Contracts | Planned | `E01` | `../tickets/epic-01-core-client/arch-epic-core-client/contract.yaml` |
+| Core Transport, Auth, Crypto & Error Contracts | Active | `E01` | `../tickets/epic-01-core-client/arch-epic-core-client/contract.yaml` |
 | Payment Sessions v3 & Redirect Verification Contract | Planned | `E02` | `../tickets/epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml` |
 | Orders Reconciliation & Lifecycle Mutations Contract | Planned | `E03` | `../tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml` |
 | Webhooks Verification & `/v2/webhooks` Management Contract | Planned | `E04` | `../tickets/epic-04-webhooks/arch-epic-webhooks/contract.yaml` |

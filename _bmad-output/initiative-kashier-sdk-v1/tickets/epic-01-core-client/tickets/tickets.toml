@@ -1,0 +1,57 @@
+# Core Client, Transport & Security Primitives — planned stories
+# Table order is build order. `id` is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Core Kashier client, Web Crypto signing, error hierarchy, and base types"
+description = "Developers instantiate isolated test and live Kashier clients on the cleaned Web-Standard workspace baseline (package.json, tsconfig.build.json, Vitest, Biome), sign and verify Kashier-Hash digests via Web Crypto, normalize all 8 Kashier error envelopes with eager secret redaction, and consume shared base types and NA sentinel helpers. This delivers the isolated client, crypto, error-normalizer, and shared-type foundation that Story 2's transport and packaging build on."
+verify = "Run offline Vitest unit/contract tests on Node 20+ and Bun plus strict Web-Standard typecheck and Biome check: concurrent test/live clients isolate credentials and reject ksk_test_/ksk_live_ mismatches, vector 606a8a13... passes via Web Crypto, all 8 Kashier error envelopes normalize with secrets redacted, and NA sentinel helpers pass."
+covers = ["R1", "R3", "R4", "R6", "R7"]
+after = []
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1, AD-2, AD-4, AD-5, AD-6, AD-9), Consistency conventions, Stack",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/arch-epic-core-client.md, sections Codebase grounding, Story seam contracts, Invariants and decisions (AD-11, AD-12, AD-14), Stack",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/contract.yaml, sections public_exports, merchant_credentials, client_config, http_transport (request_options), crypto_primitives, error_hierarchy, shared_types_and_sentinels",
+]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Dual-host HTTP transport, safe retries, telemetry hooks, and verified package CI"
+description = "Internal HttpClient executes dual-host (api/fep) requests across all five auth modes on Story 1's client core with protected auth headers, composed timeouts/aborts, GET-only bounded retries, transport/HTTP error classification with HTTP 200 decline pass-through, and swallowed-error redacted telemetry hooks. The complete E01 root package ships as dual ESM/CJS passing attw, publint, zero-node:*/zero-any audits, Miniflare workerd smoke tests, GitHub Actions CI gates, and an opt-in sandbox harness, providing the transport and tarball-exclusion baseline for Story 3's sandbox probe."
+verify = "Run Vitest unit/contract suites on Node 20+ and Bun verifying dual-host routing, all 5 auth modes, protected auth headers, GET-only retries with 0 default mutation retries, HTTP 200 decline pass-through, and swallowed-error redacted telemetry hooks; then run tsdown build, attw --pack ., publint, zero-node:*/zero-any audits, Miniflare workerd smoke test, opt-in integration skip check, and verify all 5 CI gates."
+covers = ["R2", "R4", "R5", "R7", "R8"]
+after = [1]
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-2, AD-3, AD-4, AD-7, AD-8, AD-9), Stack, Structural seed and operations",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/arch-epic-core-client.md, sections Story seam contracts, Component and state flows, Invariants and decisions (AD-11, AD-12, AD-13, AD-14)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/contract.yaml, sections public_exports, host_matrix, http_transport, crypto_primitives, error_hierarchy, telemetry_hooks",
+]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Kashier sandbox probe and recorded contract fixtures for OQ-1 through OQ-5"
+description = "A dev-only, tarball-excluded probe script uses the core transport and redaction utilities from Stories 1 and 2 to query Kashier sandbox for OQ-1 through OQ-5 and write secret-scrubbed fixtures plus probe-summary.json under test/contract/fixtures/ to unlock E02, E03, and E05 wire-type freeze. A person provides KASHIER_TEST_* sandbox credentials, runs the live probe against Kashier test hosts, and confirms any account-gated routes."
+verify = "Run the probe script with KASHIER_TEST_* credentials in test mode, confirm oq-1..oq-5 JSON fixtures and probe-summary.json exist with zero raw secrets or live MIDs, verify npm pack excludes scripts/probe-sandbox.ts, and run the offline contract suite against the recorded fixtures."
+covers = ["R9"]
+after = [2]
+hitl = true
+risk = "high"
+references = [
+  "prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, section Deferred decisions and risks (OQ-1–OQ-5)",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-10), Open questions",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/arch-epic-core-client.md, sections Story seam contracts, Invariants and decisions (AD-15), Open questions",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/contract.yaml, sections host_matrix, error_hierarchy, sandbox_probe_contract",
+]
+refine = true
+plan_checkpoint = true

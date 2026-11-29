@@ -8,7 +8,9 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
-companions: []
+companions:
+  - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/arch-epic-core-client.md
+  - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/contract.yaml
 after: []
 refined: true
 risk: high
@@ -62,7 +64,13 @@ Developers instantiate isolated concurrent `Kashier` clients across Node 20+, Bu
 - parent — _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md, sections Requirements (R1), Constraints (C1–C6), Done when, Boundaries
 - prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, sections OKRs, Invariants, Epic map (E01), Deferred decisions and risks (OQ-1–OQ-5)
 - architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Context and inherited invariants, Invariants and decisions (AD-1–AD-10), Consistency conventions, Stack, Structural seed and operations, Capability map
+- architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/arch-epic-core-client.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-11–AD-15), Stack
+- contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/contract.yaml, sections public_exports, client_config, http_transport, crypto_primitives, error_hierarchy, telemetry_hooks, shared_types_and_sentinels, sandbox_probe_contract
 
 ## Notes
 
 - Decision: 2026-11-29 — No `prd-epic` needed; Initiative PRD (`E01`, `OKR-1`–`OKR-3`, `INV-1`–`INV-6`) and Architecture Spine (`AD-1`–`AD-10`) already settle all `E01` behavior, failure paths, and verification criteria (`OQ-1`–`OQ-5` are `E01` sandbox probe deliverables under `R9`, not open product questions blocking `E01`).
+- Decision: 2026-11-29 — Approved 3-story linear split (`1` → `2` → `3`) with `risk: high` and `plan_checkpoint = true` on all three entries, keeping offline Stories 1–2 decoupled from the live-sandbox HITL probe in Story 3.
+- Decision: 2026-11-29 — Story 2 verifies `R8` by executing all 5 CI gates locally and validating `.github/workflows/ci.yml` (no live GitHub push required during Story 2 build).
+- Decision: 2026-11-29 — Kashier test credentials are available for Story 3 (supplied strictly via local gitignored env vars at probe runtime; never stored in repo tickets or fixtures).
+- High-risk check: Before closing `epic-01-core-client`, inspect the packed tarball via `npm pack --dry-run` (confirming only `dist/` ships and `scripts/probe-sandbox.ts` is excluded), spot-check generated `.d.mts`/`.d.cts` declarations for ambient type or `any` leaks, and scan `test/contract/fixtures/` for any unredacted credentials or live MIDs.

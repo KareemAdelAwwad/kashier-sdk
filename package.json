@@ -1,14 +1,26 @@
 {
   "name": "kashier-sdk",
-  "module": "index.ts",
+  "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "typecheck": "bun check"
+    "typecheck:build": "tsc -p tsconfig.build.json --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write .",
+    "test": "vitest run"
   },
   "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^7"
+    "@biomejs/biome": "2.6.9",
+    "@types/bun": "latest",
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   }
 }

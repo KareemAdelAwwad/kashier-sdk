@@ -120,17 +120,18 @@ export default {
     }
 
     if (url.pathname === '/smoke-http') {
-      let seenUrl = '';
-      let seenAuth = '';
-      let seenApiKey = '';
+      const seenRequests = [];
 
       const mockFetch = async (input, init) => {
-        seenUrl = String(input);
+        const reqUrl = String(input);
         const h = init.headers;
-        seenAuth = h.get('authorization') ?? '';
-        seenApiKey = h.get('api-key') ?? '';
+        seenRequests.push({
+          url: reqUrl,
+          auth: h.get('authorization') ?? '',
+          apiKey: h.get('api-key') ?? '',
+        });
 
-        if (seenUrl.includes('/fail')) {
+        if (reqUrl.includes('/fail')) {
           return new Response(
             JSON.stringify({
               messages: { en: 'Unauthorized token ksk_test_workerd_secret' },
@@ -178,12 +179,40 @@ export default {
         authErrorMessage = err.message;
       }
 
+      // Verify default globalThis.fetch does not throw TypeError: Illegal invocation when custom fetch is omitted
+      const origFetch = globalThis.fetch;
+      let defaultFetchOk = false;
+      globalThis.fetch = function strictGlobalFetch() {
+        if (this !== globalThis && this !== undefined) {
+          throw new TypeError('Illegal invocation');
+        }
+        return Promise.resolve(new Response(JSON.stringify({ defaultFetch: true }), { status: 200 }));
+      };
+      try {
+        const defaultValidated = validateConfig({
+          merchantId: 'mid-0-1',
+          secretKey: 'ksk_test_workerd_secret',
+          paymentApiKey: '11111',
+          mode: 'test',
+        });
+        const defaultHttp = new HttpClient(defaultValidated.credentials, defaultValidated.clientConfig);
+        const defaultRes = await defaultHttp.request({
+          method: 'GET',
+          host: 'api',
+          path: '/v3/orders/ping',
+          auth: 'secretKey',
+        });
+        defaultFetchOk = defaultRes?.defaultFetch === true;
+      } finally {
+        globalThis.fetch = origFetch;
+      }
+
       return Response.json({
-        seenAuth,
-        seenApiKey,
+        seenRequests,
         okPayload,
         authErrorName,
         authErrorMessage,
+        defaultFetchOk,
       });
     }
 
@@ -238,22 +267,33 @@ export default {
     expect(data.apiErrorRedactedAuth).toBe('[REDACTED]');
   });
 
-  it('executes HttpClient + normalizeApiError end-to-end inside workerd over mocked fetch', async () => {
+  it('executes HttpClient + normalizeApiError end-to-end inside workerd over mocked and default fetch', async () => {
     const res = await mf.dispatchFetch('http://localhost/smoke-http');
     expect(res.status).toBe(200);
 
     const data = (await res.json()) as {
-      seenAuth: string;
-      seenApiKey: string;
+      seenRequests: Array<{ url: string; auth: string; apiKey: string }>;
       okPayload: { status: string; code: string };
       authErrorName: string;
       authErrorMessage: string;
+      defaultFetchOk: boolean;
     };
 
-    expect(data.seenAuth).toBe('ksk_test_workerd_secret');
-    expect(data.seenApiKey).toBe('');
+    expect(data.seenRequests).toEqual([
+      {
+        url: 'https://test-api.kashier.io/v3/payment/sessions',
+        auth: 'ksk_test_workerd_secret',
+        apiKey: '11111',
+      },
+      {
+        url: 'https://test-fep.kashier.io/v3/orders/fail',
+        auth: 'ksk_test_workerd_secret',
+        apiKey: '',
+      },
+    ]);
     expect(data.okPayload).toEqual({ status: 'FAILURE', code: '05' });
     expect(data.authErrorName).toBe('KashierAuthError');
     expect(data.authErrorMessage).toBe('Unauthorized token [REDACTED]');
+    expect(data.defaultFetchOk).toBe(true);
   });
 });

@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildRequestHeaders, resolveBaseUrl, validateConfig } from '../../src/core/auth';
 import {
+  create3dsResumeHash,
+  createOrderHash,
+  createTokenizationHash,
+} from '../../src/core/crypto';
+import {
   KashierApiError,
   KashierAuthError,
   KashierConfigError,
@@ -183,6 +188,32 @@ describe('Auth modes & protected header stripping', () => {
     );
     expect(orderHeaders.get('authorization')).toBeNull();
 
+    const orderWithCustomerHeaders = await buildRequestHeaders({
+      credentials,
+      auth: 'kashierHash',
+      hash: {
+        kind: 'order',
+        orderReference: '99',
+        amount: '20',
+        currency: 'EGP',
+        customerReference: 'CUST-42',
+      },
+      hasBody: false,
+      responseType: 'json',
+    });
+    expect(orderWithCustomerHeaders.get('kashier-hash')).toBe(
+      await createOrderHash(
+        {
+          merchantId: 'mid-0-1',
+          orderReference: '99',
+          amount: '20',
+          currency: 'EGP',
+          customerReference: 'CUST-42',
+        },
+        '11111',
+      ),
+    );
+
     const resumeHeaders = await buildRequestHeaders({
       credentials,
       auth: 'kashierHash',
@@ -190,7 +221,9 @@ describe('Auth modes & protected header stripping', () => {
       hasBody: false,
       responseType: 'json',
     });
-    expect(resumeHeaders.get('kashier-hash')).toMatch(/^[0-9a-f]{64}$/);
+    expect(resumeHeaders.get('kashier-hash')).toBe(
+      await create3dsResumeHash({ merchantId: 'mid-0-1', kashierOrderId: 'ORD-3DS-1' }, '11111'),
+    );
 
     const tokHeaders = await buildRequestHeaders({
       credentials,
@@ -199,7 +232,12 @@ describe('Auth modes & protected header stripping', () => {
       hasBody: false,
       responseType: 'json',
     });
-    expect(tokHeaders.get('kashier-hash')).toMatch(/^[0-9a-f]{64}$/);
+    expect(tokHeaders.get('kashier-hash')).toBe(
+      await createTokenizationHash(
+        { merchantId: 'mid-0-1', customerReference: 'CUST-42' },
+        '11111',
+      ),
+    );
   });
 
   it('supports secretAndHash', async () => {
@@ -826,7 +864,7 @@ describe('Telemetry hooks & failure isolation', () => {
     const result = await http.request<{ ok: boolean }>({
       method: 'GET',
       host: 'fep',
-      path: '/v3/orders/ORD-99',
+      path: '/v3/orders/ORD-99?inlineSecret=abc',
       auth: 'secretKey',
       query: { page: 1, token: 'sensitive' },
     });
@@ -918,5 +956,114 @@ describe('Telemetry hooks & failure isolation', () => {
         auth: 'secretKey',
       }),
     ).rejects.toBeInstanceOf(KashierNotFoundError);
+  });
+
+  it('rejects protocol-relative or absolute paths that could override Kashier origin', async () => {
+    const { http, fetchMock } = createHttpClient();
+    for (const badPath of [
+      '//attacker.example/steal',
+      'https://attacker.example/steal',
+      'no-slash',
+    ]) {
+      await expect(
+        http.request({
+          method: 'GET',
+          host: 'api',
+          path: badPath,
+          auth: 'secretAndApiKey',
+        }),
+      ).rejects.toBeInstanceOf(KashierConfigError);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('emits onError when caller aborts during retry backoff sleep', async () => {
+    vi.useFakeTimers();
+    const errors: TelemetryErrorEvent[] = [];
+    const { http, fetchMock } = createHttpClient({
+      maxRetries: 2,
+      onError: (e) => {
+        errors.push(e);
+      },
+    });
+    const controller = new AbortController();
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse({ message: 'Rate limited' }, { status: 429, headers: { 'Retry-After': '10' } }),
+    );
+
+    const promise = http
+      .request({
+        method: 'GET',
+        host: 'api',
+        path: '/v3/payment/orders',
+        auth: 'secretKey',
+        options: { signal: controller.signal },
+      })
+      .catch((e: unknown) => e);
+
+    await vi.advanceTimersByTimeAsync(100);
+    controller.abort(new Error('abort during sleep'));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const err = await promise;
+    expect(err).toBeInstanceOf(KashierTimeoutError);
+    expect(errors.map((e) => e.errorClass)).toEqual([
+      'KashierRateLimitError',
+      'KashierTimeoutError',
+    ]);
+  });
+
+  it('forwards secretAndHash Kashier-Hash and scrubs echoed hash, transferApiKey, and nested undici causes', async () => {
+    const { http, fetchMock } = createHttpClient({ maxRetries: 0 });
+    const expectedHash = '606a8a1307d64caf4e2e9bb724738f115a8972c27eccb2a8acd9194c357e4bec';
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          message: `Denied hash ${expectedHash} and transfer key transfer_secret_xyz789`,
+        },
+        { status: 401 },
+      ),
+    );
+
+    const apiErr = await http
+      .request({
+        method: 'POST',
+        host: 'fep',
+        path: '/v3/orders',
+        auth: 'secretAndHash',
+        hash: { kind: 'order', orderReference: '99', amount: '20', currency: 'EGP' },
+        body: { amount: '20' },
+      })
+      .catch((e: unknown) => e);
+
+    const sentHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
+    expect(sentHeaders.get('kashier-hash')).toBe(expectedHash);
+    expect(apiErr).toBeInstanceOf(KashierAuthError);
+    expect((apiErr as KashierAuthError).message).toBe(
+      'Denied hash [REDACTED] and transfer key [REDACTED]',
+    );
+    expect(JSON.stringify(apiErr)).not.toContain(expectedHash);
+    expect(JSON.stringify(apiErr)).not.toContain('transfer_secret_xyz789');
+
+    // Nested undici-style cause is preserved with secrets scrubbed
+    const innerSocketErr = new Error('connect ECONNREFUSED transfer_secret_xyz789');
+    const undiciErr = new TypeError('fetch failed', { cause: innerSocketErr });
+    fetchMock.mockRejectedValueOnce(undiciErr);
+
+    const netErr = await http
+      .request({
+        method: 'GET',
+        host: 'api',
+        path: '/v3/payment/orders',
+        auth: 'secretKey',
+      })
+      .catch((e: unknown) => e);
+
+    expect(netErr).toBeInstanceOf(KashierNetworkError);
+    const outerCause = (netErr as KashierNetworkError).cause as TypeError;
+    expect(outerCause).toBeInstanceOf(TypeError);
+    expect((outerCause.cause as Error).message).toBe('connect ECONNREFUSED [REDACTED]');
   });
 });

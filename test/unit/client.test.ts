@@ -1,7 +1,13 @@
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import * as sdk from '../../src/index';
-import { Kashier, KashierConfigError } from '../../src/index';
+import {
+  create3dsResumeHash,
+  createOrderHash,
+  createTokenizationHash,
+  Kashier,
+  KashierConfigError,
+} from '../../src/index';
 
 describe('Kashier client instantiation and isolation', () => {
   it('supports concurrent isolated test and live clients with trimmed credentials and optional hooks', async () => {
@@ -63,13 +69,35 @@ describe('Kashier client instantiation and isolation', () => {
     });
     expect(hashB).not.toBe(hashA);
 
-    // Bound 3DS and tokenization hashes work without leaking credentials
+    // Bound 3DS, tokenization, and customerReference hashes match standalone helpers exactly
+    const hashWithCustomer = await tenantTest.crypto.createOrderHash({
+      orderReference: '99',
+      amount: '20',
+      currency: 'EGP',
+      customerReference: 'CUST-42',
+    });
+    expect(hashWithCustomer).toBe(
+      await createOrderHash(
+        {
+          merchantId: 'mid-0-1',
+          orderReference: '99',
+          amount: '20',
+          currency: 'EGP',
+          customerReference: 'CUST-42',
+        },
+        '11111',
+      ),
+    );
     const resumeHash = await tenantTest.crypto.create3dsResumeHash({ kashierOrderId: 'ORD-77' });
-    expect(resumeHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(resumeHash).toBe(
+      await create3dsResumeHash({ merchantId: 'mid-0-1', kashierOrderId: 'ORD-77' }, '11111'),
+    );
     const tokenHash = await tenantTest.crypto.createTokenizationHash({
       customerReference: 'CUST-1',
     });
-    expect(tokenHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(tokenHash).toBe(
+      await createTokenizationHash({ merchantId: 'mid-0-1', customerReference: 'CUST-1' }, '11111'),
+    );
   });
 
   it('never exposes secrets via Object.keys, JSON.stringify, or util.inspect', () => {

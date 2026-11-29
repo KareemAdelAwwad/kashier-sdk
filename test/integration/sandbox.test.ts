@@ -1,12 +1,25 @@
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { loadDotEnvFile } from '../../scripts/probe-sandbox';
 import { validateConfig } from '../../src/core/auth';
 import { HttpClient } from '../../src/core/http';
-import { Kashier, KashierError } from '../../src/index';
+import { Kashier, KashierApiError } from '../../src/index';
 
-const merchantId = process.env.KASHIER_TEST_MERCHANT_ID;
-const secretKey = process.env.KASHIER_TEST_SECRET_KEY;
-const paymentApiKey = process.env.KASHIER_TEST_PAYMENT_API_KEY;
-const transferApiKey = process.env.KASHIER_TEST_TRANSFER_API_KEY;
+const dotEnv = loadDotEnvFile(resolve(process.cwd(), '.env'));
+
+function readEnv(key: string): string | undefined {
+  const fromProcess = process.env[key]?.trim();
+  if (fromProcess !== undefined && fromProcess.length > 0) {
+    return fromProcess;
+  }
+  const fromDotEnv = dotEnv[key]?.trim();
+  return fromDotEnv !== undefined && fromDotEnv.length > 0 ? fromDotEnv : undefined;
+}
+
+const merchantId = readEnv('KASHIER_TEST_MERCHANT_ID');
+const secretKey = readEnv('KASHIER_TEST_SECRET_KEY');
+const paymentApiKey = readEnv('KASHIER_TEST_PAYMENT_API_KEY');
+const transferApiKey = readEnv('KASHIER_TEST_TRANSFER_API_KEY');
 
 const hasSandboxCredentials = Boolean(merchantId && secretKey && paymentApiKey);
 
@@ -21,7 +34,7 @@ describe.skipIf(!hasSandboxCredentials)('Kashier opt-in sandbox integration harn
     });
 
     expect(client.mode).toBe('test');
-    expect(client.merchantId).toBe((merchantId as string).trim());
+    expect(client.merchantId).toBe(merchantId as string);
 
     const hash = await client.crypto.createOrderHash({
       orderReference: `sdk-smoke-${Date.now()}`,
@@ -51,10 +64,13 @@ describe.skipIf(!hasSandboxCredentials)('Kashier opt-in sandbox integration harn
       });
       expect(response).toBeDefined();
     } catch (err) {
-      expect(err).toBeInstanceOf(KashierError);
-      const serialized = JSON.stringify((err as KashierError).toJSON());
+      expect(err).toBeInstanceOf(KashierApiError);
+      const serialized = JSON.stringify((err as KashierApiError).toJSON());
       expect(serialized).not.toContain(credentials.secretKey);
       expect(serialized).not.toContain(credentials.paymentApiKey);
+      if (credentials.transferApiKey !== undefined) {
+        expect(serialized).not.toContain(credentials.transferApiKey);
+      }
     }
   });
 });

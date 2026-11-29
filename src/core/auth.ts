@@ -205,7 +205,9 @@ export function validateConfig(config: KashierConfig): ValidatedClientConfig {
     throw new KashierConfigError('Invalid maxRetries: must be a non-negative integer.');
   }
 
-  const fetchImpl = config.fetch ?? globalThis.fetch;
+  const fetchImpl =
+    config.fetch ??
+    (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined);
   if (typeof fetchImpl !== 'function') {
     throw new KashierConfigError(
       'Invalid fetch: must be a function (or available on globalThis.fetch).',

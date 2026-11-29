@@ -168,7 +168,16 @@ function buildRequestUrl(
   path: string,
   query?: Record<string, string | number | boolean | undefined> | undefined,
 ): string {
-  const url = new URL(path, baseUrl);
+  if (!path.startsWith('/') || path.startsWith('//')) {
+    throw new KashierConfigError('Invalid request path: must start with a single "/".');
+  }
+  const base = new URL(baseUrl);
+  const url = new URL(path, base);
+  if (url.origin !== base.origin) {
+    throw new KashierConfigError(
+      'Invalid request path: resolved origin does not match Kashier host.',
+    );
+  }
   if (query !== undefined) {
     for (const [key, value] of Object.entries(query)) {
       if (value !== undefined) {
@@ -190,25 +199,38 @@ function emitTelemetry<T>(hook: ((event: T) => void | Promise<void>) | undefined
   }
 }
 
-function scrubCause(cause: unknown, secrets: readonly string[]): unknown {
+const MAX_CAUSE_DEPTH = 5;
+
+function scrubCause(cause: unknown, secrets: readonly string[], depth = 0): unknown {
   if (cause === undefined || cause === null) {
     return cause;
   }
   if (typeof cause === 'string') {
     return scrubString(cause, secrets);
   }
-  if (cause instanceof SyntaxError) {
-    return new SyntaxError(scrubString(cause.message, secrets));
-  }
-  if (cause instanceof TypeError) {
-    return new TypeError(scrubString(cause.message, secrets));
-  }
   if (cause instanceof Error) {
-    const scrubbed = new Error(scrubString(cause.message, secrets));
+    const rawNested =
+      depth < MAX_CAUSE_DEPTH && 'cause' in cause && cause.cause !== undefined
+        ? scrubCause(cause.cause, secrets, depth + 1)
+        : undefined;
+    const errorOptions = rawNested !== undefined ? { cause: rawNested } : undefined;
+    const scrubbedMessage = scrubString(cause.message, secrets);
+
+    if (cause instanceof SyntaxError) {
+      return new SyntaxError(scrubbedMessage, errorOptions);
+    }
+    if (cause instanceof TypeError) {
+      return new TypeError(scrubbedMessage, errorOptions);
+    }
+    const scrubbed = new Error(scrubbedMessage, errorOptions);
     scrubbed.name = cause.name;
     return scrubbed;
   }
-  return scrubString(String(cause), secrets);
+  try {
+    return scrubString(String(cause), secrets);
+  } catch {
+    return '[Unserializable cause]';
+  }
 }
 
 /**
@@ -273,8 +295,14 @@ export class HttpClient {
       hasBody,
       responseType,
     });
+    const kashierHash = headers.get('kashier-hash');
+    const requestSecrets: readonly string[] =
+      kashierHash !== null && kashierHash.length > 0
+        ? [...this.#secrets, kashierHash]
+        : this.#secrets;
     const serializedBody = hasBody ? JSON.stringify(spec.body) : undefined;
     const callerSignal = options?.signal;
+    const fetchFn = this.#config.fetch;
 
     for (let attempt = 0; attempt <= effectiveMaxRetries; attempt++) {
       const attemptStartMs = Date.now();
@@ -290,7 +318,7 @@ export class HttpClient {
         const abortError = new KashierTimeoutError('Request was aborted by caller.', {
           isCallerAbort: true,
           endpoint,
-          cause: scrubCause(callerSignal.reason, this.#secrets),
+          cause: scrubCause(callerSignal.reason, requestSecrets),
         });
         this.#emitError(spec, cleanPath, attempt, attemptStartMs, abortError);
         throw abortError;
@@ -311,7 +339,7 @@ export class HttpClient {
           init.body = serializedBody;
         }
 
-        response = await this.#config.fetch(url, init);
+        response = await fetchFn(url, init);
         rawText = response.status === 204 ? '' : await response.text();
       } catch (err) {
         const isCallerAbort = callerSignal?.aborted ?? false;
@@ -325,7 +353,7 @@ export class HttpClient {
           classifiedError = new KashierTimeoutError('Request was aborted by caller.', {
             isCallerAbort: true,
             endpoint,
-            cause: scrubCause(err, this.#secrets),
+            cause: scrubCause(err, requestSecrets),
           });
           retryable = false;
         } else if (isTimeout) {
@@ -333,15 +361,15 @@ export class HttpClient {
             isCallerAbort: false,
             timeoutMs,
             endpoint,
-            cause: scrubCause(err, this.#secrets),
+            cause: scrubCause(err, requestSecrets),
           });
           retryable = true;
         } else {
           const rawMessage = err instanceof Error ? err.message : String(err);
-          const scrubbedMessage = scrubString(rawMessage, this.#secrets);
+          const scrubbedMessage = scrubString(rawMessage, requestSecrets);
           classifiedError = new KashierNetworkError(`Network request failed: ${scrubbedMessage}`, {
             endpoint,
-            cause: scrubCause(err, this.#secrets),
+            cause: scrubCause(err, requestSecrets),
           });
           retryable = true;
         }
@@ -350,7 +378,16 @@ export class HttpClient {
 
         if (retryable && attempt < effectiveMaxRetries && !callerSignal?.aborted) {
           const delayMs = computeFullJitterBackoffMs(attempt);
-          await this.#waitForRetry(delayMs, callerSignal, endpoint);
+          await this.#waitForRetry(
+            spec,
+            cleanPath,
+            attempt,
+            attemptStartMs,
+            delayMs,
+            callerSignal,
+            endpoint,
+            requestSecrets,
+          );
           continue;
         }
 
@@ -380,12 +417,12 @@ export class HttpClient {
           this.#emitResponse(spec, cleanPath, attempt, response.status, attemptStartMs);
           return parsed as T;
         } catch (parseErr) {
-          const scrubbedRawBody = scrubString(rawText, this.#secrets);
+          const scrubbedRawBody = scrubString(rawText, requestSecrets);
           const jsonError = new KashierApiError('Failed to parse JSON response body.', {
             httpStatus: response.status,
             endpoint,
             rawBody: scrubbedRawBody,
-            cause: scrubCause(parseErr, this.#secrets),
+            cause: scrubCause(parseErr, requestSecrets),
           });
           this.#emitError(spec, cleanPath, attempt, attemptStartMs, jsonError);
           throw jsonError;
@@ -410,7 +447,7 @@ export class HttpClient {
         endpoint,
         rawBody: parsedErrorBody,
         headers: response.headers,
-        secrets: this.#secrets,
+        secrets: requestSecrets,
       });
 
       this.#emitError(spec, cleanPath, attempt, attemptStartMs, apiError);
@@ -430,7 +467,16 @@ export class HttpClient {
           delayMs = computeFullJitterBackoffMs(attempt);
         }
 
-        await this.#waitForRetry(delayMs, callerSignal, endpoint);
+        await this.#waitForRetry(
+          spec,
+          cleanPath,
+          attempt,
+          attemptStartMs,
+          delayMs,
+          callerSignal,
+          endpoint,
+          requestSecrets,
+        );
         continue;
       }
 
@@ -442,18 +488,25 @@ export class HttpClient {
   }
 
   async #waitForRetry(
+    spec: RequestSpec,
+    cleanPath: string,
+    attempt: number,
+    attemptStartMs: number,
     delayMs: number,
     callerSignal: AbortSignal | undefined,
     endpoint: string,
+    secrets: readonly string[],
   ): Promise<void> {
     try {
       await sleepWithAbort(delayMs, callerSignal);
     } catch (abortErr) {
-      throw new KashierTimeoutError('Request was aborted by caller.', {
+      const abortError = new KashierTimeoutError('Request was aborted by caller.', {
         isCallerAbort: true,
         endpoint,
-        cause: scrubCause(abortErr, this.#secrets),
+        cause: scrubCause(abortErr, secrets),
       });
+      this.#emitError(spec, cleanPath, attempt, attemptStartMs, abortError);
+      throw abortError;
     }
   }
 

@@ -10,7 +10,7 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
 companions: []
 after: []
-refined: false
+refined: true
 risk: high
 ---
 
@@ -24,10 +24,31 @@ Deliver the foundational `kashier-sdk` client, dual-host (`api`/`fep`) HTTP tran
 
 Developers instantiate isolated concurrent `Kashier` clients across Node 20+, Bun, and Cloudflare Workers with zero runtime dependencies, zero `node:*` imports, normalized secret-redacted errors, verified `Kashier-Hash` signing, and recorded sandbox probe fixtures that unlock wire-type freeze for `E02`–`E06` (`OKR-1`, `OKR-2`, `OKR-3`).
 
+## Requirements
+
+- R1 (parent R1, AD-1, AD-2): Callers can instantiate isolated concurrent `Kashier` clients configured with `merchantId`, `secretKey`, `paymentApiKey`, optional `transferApiKey`, `mode` (`'test' | 'live'`), optional `timeoutMs`, `maxRetries`, `fetch`, and telemetry hooks, with explicit `ksk_test_`/`ksk_live_` mode-mismatch rejection while permitting legacy unprefixed Secret Keys — shown by concurrent test and live instances operating in one process with zero shared mutable state, zero `process.env` reads, and `KashierConfigError` thrown on mode-vs-prefix mismatches.
+- R2 (parent R1, AD-2, AD-3, AD-7): Internal resource operations can execute JSON REST requests routed explicitly to `api` or `fep` hosts across all five Kashier auth modes (`secretKey` raw `Authorization`, `secretAndApiKey`, `kashierHash`, `secretAndHash`, `none`), stripping runtime `undefined` query keys, enforcing a default `15_000` ms per-attempt timeout composed with caller `AbortSignal`, supporting injectable `fetch`, protecting SDK-managed auth headers from override, and retrying `GET` requests with full-jitter backoff (`maxRetries: 2` default, honoring `Retry-After`) while keeping mutating requests at `0` default retries — shown by unit tests verifying dual-host routing, raw auth headers (never `Bearer`), header protection, timeout aborts, `GET` retries, and zero default retries or fabricated `Idempotency-Key` headers on `POST`/`PUT`/`DELETE`.
+- R3 (parent R1, AD-6, INV-3): Callers and internal resources can sign and verify HMAC-SHA256 digests in constant time via Web Crypto and generate `Kashier-Hash` request signatures (`order`, `3ds`, `tokenization`) accepting strictly `string` amounts with strict 64-character hex validation — shown by passing the official Kashier order hash vector (`606a8a13...`), preserving `"20"` vs. `"20.00"` exactness, and rejecting malformed hex or mismatched digests without throwing length errors.
+- R4 (parent R1, AD-4, INV-5): Non-2xx HTTP responses, network failures, timeouts, configuration errors, and signature failures normalize into a typed `KashierError` subclass hierarchy covering all `8` Kashier error envelopes with secret redaction across error properties and JSON serialization, while HTTP `200` business-level declines return typed payloads directly without throwing — shown by contract tests normalizing all `8` Kashier error shapes in precedence order, redacting credentials and auth headers from serialized errors, and returning HTTP `200` decline payloads intact.
+- R5 (parent R1, AD-8, OKR-1): Multi-tenant consumers can observe SDK requests via optional per-instance `onRequest`, `onResponse`, and `onError` telemetry hooks receiving structured secret-redacted metadata (`method`, `hostRole`, `path`, `attempt`, `httpStatus`, `durationMs`, `error`), with synchronous and asynchronous hook errors swallowed so observability failures never disrupt payment calls — shown by unit tests confirming redacted hook payloads and uninterrupted request completion when hooks throw or reject.
+- R6 (parent R1, AD-5): Sibling epics (`E02`–`E06`) can consume shared base domain types (`ChargeCurrency` restricted to `'EGP' | 'USD' | 'GBP' | 'EUR'`, base status unions, trailing `RequestOptions`) and `"NA"` sentinel helpers (`isNotApplicableSentinel`, `normalizeSentinel`) preserving raw Kashier wire keys — shown by strict TypeScript compilation of shared types and unit tests verifying `"NA"` sentinel detection and normalization.
+- R7 (parent R1, AD-9, OKR-2): Consumers on Node 20+, Bun, and Cloudflare Workers (`workerd`) can install and import `kashier-sdk` as a clean dual ESM/CJS package with paired `.d.mts`/`.d.cts` declarations, isolated Web-Standard-only `src/` compilation (replacing starter `package.json`/`tsconfig.json` Bun/TypeScript leaks), zero runtime dependencies, and zero `node:*` imports — shown by `tsdown` build passing `tsc -p tsconfig.build.json --noEmit`, `biome check`, `attw --pack .`, `publint`, static zero-`node:*` and zero-exported-`any` audits, identical Vitest unit/contract pass on Node 20+ and Bun, and a green Miniflare (`workerd`) smoke suite.
+- R8 (parent R1, OKR-2, OKR-3): Contributors and CI pipelines can run automated pre-ship verification gates in GitHub Actions (lint, strict typecheck, Node 20+ and Bun Vitest matrix, `tsdown` + `attw`/`publint` + zero-`node:*` audit, and Miniflare `workerd` smoke test) plus an opt-in live sandbox integration harness gated on `KASHIER_TEST_*` env vars strictly inside `test/integration/` — shown by GitHub Actions CI running green and `test/integration/` skipping cleanly when sandbox credentials are absent.
+- R9 (parent R1, AD-10, OKR-3): Developers can execute the dev-only, tarball-excluded sandbox probe script (`scripts/probe-sandbox.ts`) against Kashier sandbox (`test-api.kashier.io`, `test-fep.kashier.io`) to settle `OQ-1`–`OQ-5` (or document account-gated confirmations/safe unions) and record sanitized contract fixtures under `test/contract/fixtures/` — shown by running the probe script, capturing sanitized JSON fixtures for `OQ-1`–`OQ-5`, and recording verified outcomes that unlock wire-type freeze for `E02`, `E03`, and `E05`.
+
+## Constraints
+
+- C1 (INV-1, AD-1): Strict tenant isolation — zero module-level mutable state, zero default singleton export, and zero `process.env` reads anywhere under `src/`.
+- C2 (INV-2, AD-3, AD-9): Zero runtime dependencies and Web Standards only — `0` external production dependencies, `0` `node:*` imports in `src/` and `dist/`, and `tsconfig.build.json` restricted to `ES2022` + `DOM` with `"types": []`.
+- C3 (INV-3, AD-6): Fail-closed async Web Crypto — constant-time `crypto.subtle` HMAC-SHA256 with strict 64-character hex validation and strictly `string` amounts for `Kashier-Hash`.
+- C4 (INV-4, AD-7): Safe financial retries — default retries apply strictly to `GET` requests; mutating `POST`/`PUT`/`DELETE` calls default to `0` retries and never emit fabricated `Idempotency-Key` headers.
+- C5 (INV-5, AD-4, AD-8): No secret leakage — `secretKey`, `paymentApiKey`, `transferApiKey`, `Authorization`, and `api-key` are always redacted in `KashierError`, JSON serialization, and telemetry hooks.
+- C6 (INV-6, AD-5, AD-9): Strict public types and raw wire fidelity — zero `any` in exported `.d.mts`/`.d.cts`, raw-faithful wire keys with explicit companion helpers, and clean `attw --pack .` + `publint` dual ESM/CJS exports.
+
 ## Done when
 
 - Concurrent test and live `Kashier` instances run in the same process with zero module-level mutable state, zero `process.env` reads, and explicit `ksk_test_`/`ksk_live_` mismatch rejection while allowing legacy unprefixed Secret Keys (`INV-1`, `AD-1`, `AD-2`).
-- Official `Kashier-Hash` vector (`606a8a13...`) passes via async constant-time Web Crypto (`AD-6`), all 8 Kashier error envelopes normalize with secrets redacted (`AD-4`, `INV-5`), and `GET`-only default retries plus swallowed-error telemetry hooks pass unit/contract tests (`AD-7`, `AD-8`).
+- Official `Kashier-Hash` vector (`606a8a13...`) passes via async constant-time Web Crypto (`AD-6`), all 8 Kashier error envelopes normalize with secrets redacted while HTTP `200` declines return typed payloads (`AD-4`, `INV-5`), and `GET`-only default retries plus swallowed-error telemetry hooks pass unit/contract tests (`AD-7`, `AD-8`).
 - `100%` of offline Vitest unit and contract suites pass on Node 20+ and Bun, `tsdown` builds dual ESM/CJS with `0` `node:*` imports, `0` `any` in exported `.d.mts`/`.d.cts`, `0` `attw --pack .` and `publint` errors, Miniflare (`workerd`) smoke suite passes, and GitHub Actions CI gates run clean (`OKR-2`, `AD-9`).
 - `scripts/probe-sandbox.ts` resolves `OQ-1`–`OQ-5` against Kashier sandbox (or documents account-gated confirmations/safe unions) and writes sanitized fixtures to `test/contract/fixtures/` (`OKR-3`, `AD-10`).
 
@@ -44,4 +65,4 @@ Developers instantiate isolated concurrent `Kashier` clients across Node 20+, Bu
 
 ## Notes
 
-- Open question: Owns executing the pre-freeze sandbox probe script (`scripts/probe-sandbox.ts`, `AD-10`) to settle `OQ-1`–`OQ-5` before `E02`, `E03`, and `E05` freeze wire types.
+- Decision: 2026-11-29 — No `prd-epic` needed; Initiative PRD (`E01`, `OKR-1`–`OKR-3`, `INV-1`–`INV-6`) and Architecture Spine (`AD-1`–`AD-10`) already settle all `E01` behavior, failure paths, and verification criteria (`OQ-1`–`OQ-5` are `E01` sandbox probe deliverables under `R9`, not open product questions blocking `E01`).

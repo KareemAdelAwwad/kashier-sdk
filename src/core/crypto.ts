@@ -2,7 +2,7 @@ import { KashierConfigError } from './errors';
 import type { OrderHashParams, Resume3dsHashParams, TokenizationHashParams } from './types';
 
 const TEXT_ENCODER = new TextEncoder();
-const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
+export const HEX_64_REGEX = /^[0-9a-fA-F]{64}$/;
 const HMAC_ALGORITHM: HmacImportParams = { name: 'HMAC', hash: 'SHA-256' };
 
 function toUint8Array(input: string | Uint8Array): Uint8Array<ArrayBuffer> {

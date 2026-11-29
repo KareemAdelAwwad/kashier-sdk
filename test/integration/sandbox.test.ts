@@ -1,27 +1,11 @@
-import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { loadDotEnvFile } from '../../scripts/probe-sandbox';
 import { validateConfig } from '../../src/core/auth';
 import { HttpClient } from '../../src/core/http';
 import { Kashier, KashierApiError } from '../../src/index';
+import { loadSandboxEnv } from './_env';
 
-const dotEnv = loadDotEnvFile(resolve(process.cwd(), '.env'));
-
-function readEnv(key: string): string | undefined {
-  const fromProcess = process.env[key]?.trim();
-  if (fromProcess !== undefined && fromProcess.length > 0) {
-    return fromProcess;
-  }
-  const fromDotEnv = dotEnv[key]?.trim();
-  return fromDotEnv !== undefined && fromDotEnv.length > 0 ? fromDotEnv : undefined;
-}
-
-const merchantId = readEnv('KASHIER_TEST_MERCHANT_ID');
-const secretKey = readEnv('KASHIER_TEST_SECRET_KEY');
-const paymentApiKey = readEnv('KASHIER_TEST_PAYMENT_API_KEY');
-const transferApiKey = readEnv('KASHIER_TEST_TRANSFER_API_KEY');
-
-const hasSandboxCredentials = Boolean(merchantId && secretKey && paymentApiKey);
+const { merchantId, secretKey, paymentApiKey, transferApiKey, hasSandboxCredentials } =
+  loadSandboxEnv();
 
 describe.skipIf(!hasSandboxCredentials)('Kashier opt-in sandbox integration harness', () => {
   it('instantiates a test-mode client and computes a valid Kashier-Hash', async () => {

@@ -113,16 +113,148 @@ describe('Kashier client instantiation and isolation', () => {
       mode: 'test',
     });
 
-    expect(Object.keys(client).sort()).toEqual(['crypto', 'merchantId', 'mode']);
-    expect(Object.getOwnPropertyNames(client).sort()).toEqual(['crypto', 'merchantId', 'mode']);
+    expect(Object.keys(client).sort()).toEqual(['crypto', 'merchantId', 'mode', 'sessions']);
+    expect(Object.getOwnPropertyNames(client).sort()).toEqual([
+      'crypto',
+      'merchantId',
+      'mode',
+      'sessions',
+    ]);
+    expect(Object.isFrozen(client.sessions)).toBe(true);
+    expect(Object.keys(client.sessions).sort()).toEqual(['create', 'getStatus', 'list']);
 
     const serialized = JSON.stringify(client);
     const inspected = inspect(client, { depth: 5, showHidden: true });
+    const inspectedSessions = inspect(client.sessions, { depth: 5, showHidden: true });
 
     for (const secret of [secretKey, paymentApiKey, transferApiKey]) {
       expect(serialized).not.toContain(secret);
       expect(inspected).not.toContain(secret);
+      expect(inspectedSessions).not.toContain(secret);
     }
+  });
+
+  it('isolates concurrent test and live client.sessions instances with independent transport and credentials', async () => {
+    const testCalls: Array<{ url: string; headers: Headers; body: unknown }> = [];
+    const liveCalls: Array<{ url: string; headers: Headers; body: unknown }> = [];
+
+    const testFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      testCalls.push({
+        url,
+        headers: new Headers(init?.headers),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return new Response(
+        JSON.stringify({
+          _id: 'sess-test-1',
+          sessionUrl: 'https://payments.kashier.io/session/sess-test-1?mode=test',
+          status: 'CREATED',
+          merchantId: 'MID-TENANT-TEST',
+          expireAt: '2026-12-01T00:00:00.000Z',
+          failureAttempts: 0,
+          capturedAmount: 0,
+          refundedAmount: 0,
+          paymentParams: {
+            amount: 50,
+            currency: 'EGP',
+            order: 'ORD-TEST-1',
+            merchantRedirect: 'https://test.example.com/cb',
+          },
+          history: [],
+          webhookNotifications: [],
+          createdAt: '2026-11-29T00:00:00.000Z',
+          updatedAt: '2026-11-29T00:00:00.000Z',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof globalThis.fetch;
+
+    const liveFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      liveCalls.push({
+        url,
+        headers: new Headers(init?.headers),
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      return new Response(
+        JSON.stringify({
+          _id: 'sess-live-1',
+          sessionUrl: 'https://payments.kashier.io/session/sess-live-1',
+          status: 'CREATED',
+          merchantId: 'MID-TENANT-LIVE',
+          expireAt: '2026-12-01T00:00:00.000Z',
+          failureAttempts: 0,
+          capturedAmount: 0,
+          refundedAmount: 0,
+          paymentParams: {
+            amount: 99,
+            currency: 'USD',
+            order: 'ORD-LIVE-1',
+            merchantRedirect: 'https://live.example.com/cb',
+          },
+          history: [],
+          webhookNotifications: [],
+          createdAt: '2026-11-29T00:00:00.000Z',
+          updatedAt: '2026-11-29T00:00:00.000Z',
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof globalThis.fetch;
+
+    const testClient = new Kashier({
+      merchantId: 'MID-TENANT-TEST',
+      secretKey: 'ksk_test_tenant_isolated_secret',
+      paymentApiKey: 'test-pay-key-isolated',
+      mode: 'test',
+      fetch: testFetch,
+    });
+
+    const liveClient = new Kashier({
+      merchantId: 'MID-TENANT-LIVE',
+      secretKey: 'ksk_live_tenant_isolated_secret',
+      paymentApiKey: 'live-pay-key-isolated',
+      mode: 'live',
+      fetch: liveFetch,
+    });
+
+    const [testSession, liveSession] = await Promise.all([
+      testClient.sessions.create({
+        amount: '50',
+        currency: 'EGP',
+        order: 'ORD-TEST-1',
+        expireAt: '2026-12-01T00:00:00.000Z',
+        merchantRedirect: 'https://test.example.com/cb',
+        customer: { email: 'test@example.com' },
+      }),
+      liveClient.sessions.create({
+        amount: '99',
+        currency: 'USD',
+        order: 'ORD-LIVE-1',
+        expireAt: '2026-12-01T00:00:00.000Z',
+        merchantRedirect: 'https://live.example.com/cb',
+        customer: { email: 'live@example.com' },
+      }),
+    ]);
+
+    expect(testSession._id).toBe('sess-test-1');
+    expect(liveSession._id).toBe('sess-live-1');
+
+    expect(testCalls).toHaveLength(1);
+    expect(testCalls[0]?.url).toBe('https://test-api.kashier.io/v3/payment/sessions');
+    expect(testCalls[0]?.headers.get('authorization')).toBe('ksk_test_tenant_isolated_secret');
+    expect(testCalls[0]?.headers.get('api-key')).toBe('test-pay-key-isolated');
+    expect((testCalls[0]?.body as Record<string, unknown> | undefined)?.merchantId).toBe(
+      'MID-TENANT-TEST',
+    );
+
+    expect(liveCalls).toHaveLength(1);
+    expect(liveCalls[0]?.url).toBe('https://api.kashier.io/v3/payment/sessions');
+    expect(liveCalls[0]?.headers.get('authorization')).toBe('ksk_live_tenant_isolated_secret');
+    expect(liveCalls[0]?.headers.get('api-key')).toBe('live-pay-key-isolated');
+    expect((liveCalls[0]?.body as Record<string, unknown> | undefined)?.merchantId).toBe(
+      'MID-TENANT-LIVE',
+    );
   });
 
   it('fails fast with KashierConfigError on invalid credentials, mode mismatches, or bad options without echoing secrets', () => {
@@ -247,6 +379,7 @@ describe('Kashier client instantiation and isolation', () => {
 
   it('exports the exact contract.yaml public value surface with no default singleton', () => {
     const expectedExports = [
+      'KASHIER_CHECKOUT_ORIGIN',
       'Kashier',
       'KashierApiError',
       'KashierAuthError',
@@ -260,10 +393,12 @@ describe('Kashier client instantiation and isolation', () => {
       'KashierSignatureError',
       'KashierTimeoutError',
       'KashierValidationError',
+      'SESSION_STATUSES',
       'create3dsResumeHash',
       'createOrderHash',
       'createTokenizationHash',
       'hmacSha256Hex',
+      'isKashierIframeMessage',
       'isNotApplicableSentinel',
       'normalizeSentinel',
       'verifyHmacSha256Hex',

@@ -8,6 +8,7 @@ import type {
   MerchantCredentials,
   ResolvedClientConfig,
 } from './core/types';
+import { createSessionsResource, type SessionsResource } from './resources/sessions';
 
 /**
  * Isolated, multi-tenant Kashier SDK client.
@@ -21,6 +22,7 @@ export class Kashier {
   readonly mode: KashierMode;
   readonly merchantId: string;
   readonly crypto: KashierBoundCrypto;
+  readonly sessions: SessionsResource;
 
   constructor(config: KashierConfig) {
     const { credentials, clientConfig } = validateConfig(config);
@@ -66,7 +68,6 @@ export class Kashier {
         ),
     });
 
-    // Retain private #http seam for E02–E06 resource injection without exposing it publicly.
-    void this.#http;
+    this.sessions = createSessionsResource(this.#http, this.#credentials);
   }
 }

@@ -313,6 +313,10 @@ export interface ListPaymentSessionsParams {
 
 /**
  * Pagination metadata returned by Kashier session listing endpoints.
+ *
+ * @remarks
+ * Empirically confirmed (`OQ-E02-1`) against `test-api.kashier.io`:
+ * `GET /v3/payment/sessions` returns `{ total, limit, page, pages }`.
  */
 export interface SessionPagination {
   readonly total?: number | undefined;
@@ -325,10 +329,81 @@ export interface SessionPagination {
 
 /**
  * Raw paginated response envelope returned by `GET /v3/payment/sessions`.
+ *
+ * @remarks
+ * Empirically confirmed (`OQ-E02-1`) against `test-api.kashier.io`:
+ * returns `{ message, data, pagination: { total, limit, page, pages }, stats }`
+ * without double-nesting `.data.data`. List items in `data` are summarized session
+ * records that omit create-only fields (`sessionUrl`, `expireAt`, `failureAttempts`,
+ * `history`, `webhookNotifications`, `paymentParams.merchantRedirect`) and may
+ * include settlement fields on attempted/paid sessions.
  */
 export interface PaymentSessionListResponse {
-  readonly data?: readonly PaymentSession[] | undefined;
+  readonly data?:
+    | readonly {
+        readonly _id: string;
+        readonly merchantId: string;
+        readonly status: SessionStatus;
+        readonly capturedAmount: number;
+        readonly refundedAmount: number;
+        readonly paymentParams: {
+          readonly amount: number | string;
+          readonly originalAmount?: number | string | undefined;
+          readonly currency: ChargeCurrency | (string & {});
+          readonly order: string;
+          readonly merchantRedirect?: string | undefined;
+          readonly storeName?: string | undefined;
+          readonly store?: string | undefined;
+          readonly customer?: SessionCustomer | undefined;
+          readonly interactionSource?: SessionInteractionSource | (string & {}) | undefined;
+          readonly [key: string]: unknown;
+        };
+        readonly createdAt: string;
+        readonly updatedAt: string;
+        readonly sessionUrl?: string | undefined;
+        readonly expireAt?: string | undefined;
+        readonly failureAttempts?: number | undefined;
+        readonly history?: readonly SessionHistoryEntry[] | undefined;
+        readonly webhookNotifications?: readonly unknown[] | undefined;
+        readonly maxFailureAttempts?: number | undefined;
+        readonly apiKey?: string | undefined;
+        readonly apmTraceId?: string | undefined;
+        readonly createdBySystem?: boolean | undefined;
+        readonly __v?: number | undefined;
+        readonly method?: string | undefined;
+        readonly orderId?: string | undefined;
+        readonly acquirer?: string | undefined;
+        readonly provider?: string | undefined;
+        readonly cardBin?: string | undefined;
+        readonly cardLast4?: string | undefined;
+        readonly lastTransactionId?: string | undefined;
+        readonly targetTransactionId?: string | undefined;
+        readonly payRfsDate?: string | undefined;
+        readonly settlementBatchId?: string | undefined;
+        readonly settlementWindowId?: string | undefined;
+      }[]
+    | undefined;
   readonly pagination?: SessionPagination | undefined;
+  readonly stats?:
+    | {
+        readonly paidOrders?:
+          | {
+              readonly count?: number | undefined;
+              readonly amount?: number | undefined;
+              readonly topMethod?: string | undefined;
+              readonly [key: string]: unknown;
+            }
+          | undefined;
+        readonly unpaidOrders?:
+          | {
+              readonly count?: number | undefined;
+              readonly amount?: number | undefined;
+              readonly [key: string]: unknown;
+            }
+          | undefined;
+        readonly [key: string]: unknown;
+      }
+    | undefined;
   readonly message?: string | undefined;
   readonly status?: string | undefined;
   readonly total?: number | undefined;
@@ -521,6 +596,10 @@ export interface SessionsResource {
 
   /**
    * Lists Payment Sessions v3 (`GET /v3/payment/sessions`).
+   *
+   * @remarks
+   * Empirically confirmed (`OQ-E02-1`): accepts optional positive integers `page` and `limit`
+   * (enforcing page size when provided) and returns `{ message, data, pagination, stats }`.
    */
   readonly list: (
     params?: ListPaymentSessionsParams,

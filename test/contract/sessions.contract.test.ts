@@ -7,7 +7,9 @@ import {
   Kashier,
   KashierConfigError,
   KashierServerError,
+  type ListPaymentSessionsParams,
   type PaymentSession,
+  type PaymentSessionListResponse,
   type SessionAgreementBase,
   type SessionInteractionSource,
   type SessionSaveCardMode,
@@ -20,7 +22,8 @@ interface FixtureCase {
   host: string;
   path: string;
   auth: string;
-  requestBody: Record<string, unknown>;
+  requestQuery?: Record<string, string | number | boolean | undefined> | undefined;
+  requestBody?: Record<string, unknown> | undefined;
   httpStatus: number;
   outcome: 'ok' | 'api_error';
   responseHeaders: Record<string, string>;
@@ -46,12 +49,20 @@ function findCase(doc: FixtureDocument, caseId: string): FixtureCase {
   return found;
 }
 
+function requireRequestBody(fixtureCase: FixtureCase): Record<string, unknown> {
+  if (fixtureCase.requestBody === undefined) {
+    throw new Error(`Fixture case '${fixtureCase.id}' is missing requestBody.`);
+  }
+  return fixtureCase.requestBody;
+}
+
 describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)', () => {
   const oq1 = loadFixture('oq-1-connected-account.json');
   const oq3 = loadFixture('oq-3-session-fields.json');
 
   it('replays OQ-1 string connectedAccount fixture with exact wire serialization, dual-header auth, no Idempotency-Key, and numeric paymentParams.amount', async () => {
     const fixtureCase = findCase(oq1, 'oq1-connected-account-string');
+    const requestBody = requireRequestBody(fixtureCase);
     const captured: Array<{ url: string; method: string; headers: Headers; body: unknown }> = [];
 
     const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -69,7 +80,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     }) as typeof globalThis.fetch;
 
     const client = new Kashier({
-      merchantId: String(fixtureCase.requestBody.merchantId),
+      merchantId: String(requestBody.merchantId),
       secretKey: 'ksk_test_contract_oq1_secret',
       paymentApiKey: 'contract-oq1-payment-api-key',
       mode: 'test',
@@ -77,14 +88,14 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     });
 
     const session: PaymentSession = await client.sessions.create({
-      amount: String(fixtureCase.requestBody.amount),
-      currency: fixtureCase.requestBody.currency as ChargeCurrency,
-      order: String(fixtureCase.requestBody.order),
-      expireAt: String(fixtureCase.requestBody.expireAt),
-      merchantRedirect: String(fixtureCase.requestBody.merchantRedirect),
-      type: fixtureCase.requestBody.type as SessionType,
-      customer: fixtureCase.requestBody.customer as { email?: string; reference?: string },
-      connectedAccount: String(fixtureCase.requestBody.connectedAccount),
+      amount: String(requestBody.amount),
+      currency: requestBody.currency as ChargeCurrency,
+      order: String(requestBody.order),
+      expireAt: String(requestBody.expireAt),
+      merchantRedirect: String(requestBody.merchantRedirect),
+      type: requestBody.type as SessionType,
+      customer: requestBody.customer as { email?: string; reference?: string },
+      connectedAccount: String(requestBody.connectedAccount),
     });
 
     expect(captured).toHaveLength(1);
@@ -95,7 +106,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     expect(req?.headers.get('api-key')).toBe('contract-oq1-payment-api-key');
     expect(req?.headers.has('idempotency-key')).toBe(false);
     expect(req?.body).toEqual({
-      ...fixtureCase.requestBody,
+      ...requestBody,
       display: 'en',
     });
 
@@ -108,6 +119,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
 
   it('enforces 0 retries on POST /v3/payment/sessions for the OQ-1 payload even when maxRetries is configured', async () => {
     const fixtureCase = findCase(oq1, 'oq1-connected-account-string');
+    const requestBody = requireRequestBody(fixtureCase);
     let attempts = 0;
 
     const mockFetch = (async () => {
@@ -119,7 +131,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     }) as unknown as typeof globalThis.fetch;
 
     const client = new Kashier({
-      merchantId: String(fixtureCase.requestBody.merchantId),
+      merchantId: String(requestBody.merchantId),
       secretKey: 'ksk_test_contract_oq1_retry_secret',
       paymentApiKey: 'contract-oq1-retry-payment-api-key',
       mode: 'test',
@@ -129,14 +141,14 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
 
     await expect(
       client.sessions.create({
-        amount: String(fixtureCase.requestBody.amount),
-        currency: fixtureCase.requestBody.currency as ChargeCurrency,
-        order: String(fixtureCase.requestBody.order),
-        expireAt: String(fixtureCase.requestBody.expireAt),
-        merchantRedirect: String(fixtureCase.requestBody.merchantRedirect),
-        type: fixtureCase.requestBody.type as SessionType,
-        customer: fixtureCase.requestBody.customer as { email?: string; reference?: string },
-        connectedAccount: String(fixtureCase.requestBody.connectedAccount),
+        amount: String(requestBody.amount),
+        currency: requestBody.currency as ChargeCurrency,
+        order: String(requestBody.order),
+        expireAt: String(requestBody.expireAt),
+        merchantRedirect: String(requestBody.merchantRedirect),
+        type: requestBody.type as SessionType,
+        customer: requestBody.customer as { email?: string; reference?: string },
+        connectedAccount: String(requestBody.connectedAccount),
       }),
     ).rejects.toBeInstanceOf(KashierServerError);
 
@@ -148,6 +160,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     const recurringCase = findCase(oq3, 'oq3-session-recurring-with-order');
 
     for (const fixtureCase of [externalCase, recurringCase]) {
+      const requestBody = requireRequestBody(fixtureCase);
       const captured: Array<{ url: string; method: string; headers: Headers; body: unknown }> = [];
       const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
         const url =
@@ -165,7 +178,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
       }) as typeof globalThis.fetch;
 
       const client = new Kashier({
-        merchantId: String(fixtureCase.requestBody.merchantId),
+        merchantId: String(requestBody.merchantId),
         secretKey: 'ksk_test_contract_oq3_secret',
         paymentApiKey: 'contract-oq3-payment-api-key',
         mode: 'test',
@@ -174,18 +187,16 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
       });
 
       const params: CreatePaymentSessionParams = {
-        amount: String(fixtureCase.requestBody.amount),
-        currency: fixtureCase.requestBody.currency as ChargeCurrency,
-        order: String(fixtureCase.requestBody.order),
-        expireAt: String(fixtureCase.requestBody.expireAt),
-        merchantRedirect: String(fixtureCase.requestBody.merchantRedirect),
-        type: fixtureCase.requestBody.type as SessionType,
-        customer: fixtureCase.requestBody.customer as { email?: string; reference?: string },
-        saveCard: fixtureCase.requestBody.saveCard as SessionSaveCardMode | undefined,
-        interactionSource: fixtureCase.requestBody.interactionSource as
-          | SessionInteractionSource
-          | undefined,
-        agreement: fixtureCase.requestBody.agreement as SessionAgreementBase | undefined,
+        amount: String(requestBody.amount),
+        currency: requestBody.currency as ChargeCurrency,
+        order: String(requestBody.order),
+        expireAt: String(requestBody.expireAt),
+        merchantRedirect: String(requestBody.merchantRedirect),
+        type: requestBody.type as SessionType,
+        customer: requestBody.customer as { email?: string; reference?: string },
+        saveCard: requestBody.saveCard as SessionSaveCardMode | undefined,
+        interactionSource: requestBody.interactionSource as SessionInteractionSource | undefined,
+        agreement: requestBody.agreement as SessionAgreementBase | undefined,
       };
 
       const session = await client.sessions.create(params);
@@ -197,7 +208,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
       expect(captured[0]?.headers.get('api-key')).toBe('contract-oq3-payment-api-key');
       expect(captured[0]?.headers.has('idempotency-key')).toBe(false);
       expect(captured[0]?.body).toEqual({
-        ...fixtureCase.requestBody,
+        ...requestBody,
         display: 'en',
       });
 
@@ -227,7 +238,7 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     });
 
     for (const badCase of [objectConnectedAccount, missingCustomer, encodedRedirect]) {
-      const { merchantId: _ignored, ...paramsWithoutMerchantId } = badCase.requestBody;
+      const { merchantId: _ignored, ...paramsWithoutMerchantId } = requireRequestBody(badCase);
       await expect(
         client.sessions.create(paramsWithoutMerchantId as unknown as CreatePaymentSessionParams),
         `Expected pre-flight KashierConfigError for fixture case ${badCase.id}`,
@@ -235,5 +246,111 @@ describe('Payment Sessions v3 offline contract fidelity (OQ-1 & OQ-3 fixtures)',
     }
 
     expect(fetchCount).toBe(0);
+  });
+});
+
+describe('Payment Sessions v3 list offline contract fidelity (OQ-E02-1 fixture)', () => {
+  const oqE021 = loadFixture('oq-e02-1-sessions-list.json');
+
+  it('replays OQ-E02-1 omitted-query GET /v3/payment/sessions fixture with secretKey auth, raw wire fidelity, and no .data.data double-nesting', async () => {
+    const fixtureCase = findCase(oqE021, 'oq-e02-1-sessions-list-no-query');
+    const captured: Array<{ url: string; method: string; headers: Headers; body: unknown }> = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      captured.push({
+        url,
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+        body: init?.body,
+      });
+      return new Response(JSON.stringify(fixtureCase.responseBody), {
+        status: fixtureCase.httpStatus,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
+    }) as typeof globalThis.fetch;
+
+    const client = new Kashier({
+      merchantId: 'MID-TEST-REDACTED',
+      secretKey: 'ksk_test_contract_oqe021_secret',
+      paymentApiKey: 'contract-oqe021-payment-api-key',
+      mode: 'test',
+      fetch: mockFetch,
+    });
+
+    const response: PaymentSessionListResponse = await client.sessions.list();
+
+    expect(captured).toHaveLength(1);
+    const req = captured[0];
+    expect(req?.method).toBe(fixtureCase.method);
+    expect(req?.url).toBe(`https://test-api.kashier.io${fixtureCase.path}`);
+    expect(req?.headers.get('authorization')).toBe('ksk_test_contract_oqe021_secret');
+    expect(req?.headers.has('api-key')).toBe(false);
+    expect(req?.body).toBeUndefined();
+
+    expect(response).toEqual(fixtureCase.responseBody);
+    expect(response.message).toBe('success');
+    expect(Array.isArray(response.data)).toBe(true);
+    expect(response.data).toHaveLength(2);
+    expect(response.data?.[0]?.merchantId).toBe('MID-TEST-REDACTED');
+    expect(response.data?.[0]?.status).toBe('CREATED');
+    expect(response.data?.[0]?.paymentParams.amount).toBe(10);
+    expect(response.data?.[0]?.sessionUrl).toBeUndefined();
+    expect(response.pagination).toEqual({
+      total: 135,
+      limit: 20,
+      page: 1,
+      pages: 7,
+    });
+    expect(response.stats?.paidOrders?.topMethod).toBe('card');
+    expect(typeof response.stats?.unpaidOrders?.count).toBe('number');
+  });
+
+  it('replays OQ-E02-1 paginated GET /v3/payment/sessions?page=1&limit=1 fixture preserving pagination envelope and stats', async () => {
+    const fixtureCase = findCase(oqE021, 'oq-e02-1-sessions-list-paginated');
+    const captured: Array<{ url: string; method: string; headers: Headers }> = [];
+
+    const mockFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      captured.push({
+        url,
+        method: init?.method ?? 'GET',
+        headers: new Headers(init?.headers),
+      });
+      return new Response(JSON.stringify(fixtureCase.responseBody), {
+        status: fixtureCase.httpStatus,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      });
+    }) as typeof globalThis.fetch;
+
+    const client = new Kashier({
+      merchantId: 'MID-TEST-REDACTED',
+      secretKey: 'ksk_test_contract_oqe021_paged_secret',
+      paymentApiKey: 'contract-oqe021-paged-payment-api-key',
+      mode: 'test',
+      fetch: mockFetch,
+    });
+
+    const query = fixtureCase.requestQuery as ListPaymentSessionsParams;
+    const response: PaymentSessionListResponse = await client.sessions.list(query);
+
+    expect(captured).toHaveLength(1);
+    const req = captured[0];
+    expect(req?.method).toBe('GET');
+    expect(req?.url).toBe('https://test-api.kashier.io/v3/payment/sessions?page=1&limit=1');
+    expect(req?.headers.get('authorization')).toBe('ksk_test_contract_oqe021_paged_secret');
+    expect(req?.headers.has('api-key')).toBe(false);
+
+    expect(response).toEqual(fixtureCase.responseBody);
+    expect(Array.isArray(response.data)).toBe(true);
+    expect(response.data).toHaveLength(1);
+    expect(response.pagination).toEqual({
+      total: 135,
+      limit: 1,
+      page: 1,
+      pages: 135,
+    });
+    expect(response.stats?.paidOrders?.count).toBe(23);
+    expect(response.stats?.unpaidOrders?.count).toBe(79);
   });
 });

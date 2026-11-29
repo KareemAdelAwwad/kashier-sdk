@@ -1,0 +1,165 @@
+{
+  "id": "OQ-E02-1",
+  "title": "Payment Sessions v3 list pagination envelope and page/limit query acceptance",
+  "question": "What exact response envelope does GET /v3/payment/sessions return on test-api.kashier.io, and are optional page/limit query parameters accepted?",
+  "mode": "test",
+  "generatedAt": "2026-11-29T20:15:24.614Z",
+  "hosts": ["api"],
+  "status": "verified",
+  "observedShape": "oq-e02-1-sessions-list-no-query: HTTP 200 ({ message, data[], pagination: { total, limit, page, pages }, stats }); oq-e02-1-sessions-list-paginated: HTTP 200 (page=1&limit=1 enforced, data.length=1)",
+  "cases": [
+    {
+      "id": "oq-e02-1-sessions-list-no-query",
+      "description": "GET /v3/payment/sessions with omitted query parameters (sample capped to 2 sanitized sessions)",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "69743",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 20:15:16 GMT",
+        "etag": "W/\"1106f-mqAkxJCaHQwnwUVygIgNFc1E7DM\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "298"
+      },
+      "responseBody": {
+        "message": "success",
+        "data": [
+          {
+            "_id": "6b0c8746a7143cc2133846ff",
+            "merchantId": "MID-TEST-REDACTED",
+            "status": "CREATED",
+            "capturedAmount": 0,
+            "refundedAmount": 0,
+            "paymentParams": {
+              "amount": 10,
+              "currency": "EGP",
+              "order": "SDK-INT-PROBE-1795983181236",
+              "storeName": "[REDACTED]",
+              "customer": {
+                "email": "sample-customer-1@example.com",
+                "reference": "sample-cust-1"
+              }
+            },
+            "createdAt": "2026-11-29T20:12:54.126Z",
+            "updatedAt": "2026-11-29T20:12:54.126Z"
+          },
+          {
+            "_id": "6b02dfe9f6ff30226e44de74",
+            "merchantId": "MID-TEST-REDACTED",
+            "status": "CREATED",
+            "capturedAmount": 0,
+            "refundedAmount": 0,
+            "paymentParams": {
+              "amount": 700,
+              "currency": "EGP",
+              "order": "REDACTED-UUID-2",
+              "storeName": "[REDACTED]",
+              "customer": {
+                "email": "sample-customer-2@example.com",
+                "reference": "sample-cust-2"
+              }
+            },
+            "createdAt": "2026-11-22T12:28:25.594Z",
+            "updatedAt": "2026-11-22T12:28:25.594Z"
+          }
+        ],
+        "pagination": {
+          "total": 135,
+          "limit": 20,
+          "page": 1,
+          "pages": 7
+        },
+        "stats": {
+          "paidOrders": {
+            "count": 23,
+            "amount": 24883.81,
+            "topMethod": "card"
+          },
+          "unpaidOrders": {
+            "count": 79,
+            "amount": 76165.55
+          }
+        }
+      }
+    },
+    {
+      "id": "oq-e02-1-sessions-list-paginated",
+      "description": "GET /v3/payment/sessions?page=1&limit=1 confirming page and limit query acceptance",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretKey",
+      "requestQuery": {
+        "page": 1,
+        "limit": 1
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "606",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 20:15:17 GMT",
+        "etag": "W/\"25e-lZCJJw1BJap7WW45FwvnA1qXbYk\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "297"
+      },
+      "responseBody": {
+        "message": "success",
+        "data": [
+          {
+            "_id": "6b0c8746a7143cc2133846ff",
+            "merchantId": "MID-TEST-REDACTED",
+            "status": "CREATED",
+            "capturedAmount": 0,
+            "refundedAmount": 0,
+            "paymentParams": {
+              "amount": 10,
+              "currency": "EGP",
+              "order": "SDK-INT-PROBE-1795983181236",
+              "storeName": "[REDACTED]",
+              "customer": {
+                "email": "sample-customer-1@example.com",
+                "reference": "sample-cust-1"
+              }
+            },
+            "createdAt": "2026-11-29T20:12:54.126Z",
+            "updatedAt": "2026-11-29T20:12:54.126Z"
+          }
+        ],
+        "pagination": {
+          "total": 135,
+          "limit": 1,
+          "page": 1,
+          "pages": 135
+        },
+        "stats": {
+          "paidOrders": {
+            "count": 23,
+            "amount": 24883.81,
+            "topMethod": "card"
+          },
+          "unpaidOrders": {
+            "count": 79,
+            "amount": 76165.55
+          }
+        }
+      }
+    }
+  ]
+}

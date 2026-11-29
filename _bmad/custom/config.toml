@@ -1,0 +1,6 @@
+[core.knowledge_sources.kashier-docs]
+kind = "url"
+target = "https://developers.kashier.io"
+scope = ["general", "research", "architecture", "api"]
+guidance = "Primary reference for Kashier payment gateway APIs, webhooks, authentication, checkout flows, and SDK parity."
+mode = "active"

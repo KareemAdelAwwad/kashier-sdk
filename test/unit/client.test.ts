@@ -121,7 +121,13 @@ describe('Kashier client instantiation and isolation', () => {
       'sessions',
     ]);
     expect(Object.isFrozen(client.sessions)).toBe(true);
-    expect(Object.keys(client.sessions).sort()).toEqual(['create', 'getStatus', 'list']);
+    expect(Object.keys(client.sessions).sort()).toEqual([
+      'create',
+      'getStatus',
+      'list',
+      'parseRedirectParams',
+      'verifyRedirectSignature',
+    ]);
 
     const serialized = JSON.stringify(client);
     const inspected = inspect(client, { depth: 5, showHidden: true });
@@ -393,6 +399,7 @@ describe('Kashier client instantiation and isolation', () => {
       'KashierSignatureError',
       'KashierTimeoutError',
       'KashierValidationError',
+      'REDIRECT_SIGNATURE_FIELDS',
       'SESSION_STATUSES',
       'create3dsResumeHash',
       'createOrderHash',
@@ -401,7 +408,9 @@ describe('Kashier client instantiation and isolation', () => {
       'isKashierIframeMessage',
       'isNotApplicableSentinel',
       'normalizeSentinel',
+      'parseRedirectParams',
       'verifyHmacSha256Hex',
+      'verifyRedirectSignature',
     ];
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);

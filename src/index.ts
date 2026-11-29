@@ -49,6 +49,8 @@ export type {
   PaymentSessionDetails,
   PaymentSessionListResponse,
   PaymentSessionParamsEcho,
+  RedirectCallbackInput,
+  RedirectSignatureField,
   SessionAgreementBase,
   SessionAgreementType,
   SessionAllowedMethod,
@@ -66,11 +68,15 @@ export type {
   SessionStatus,
   SessionsResource,
   SessionType,
+  VerifiedRedirectParams,
 } from './resources/sessions';
 export {
   isKashierIframeMessage,
   KASHIER_CHECKOUT_ORIGIN,
+  parseRedirectParams,
+  REDIRECT_SIGNATURE_FIELDS,
   SESSION_STATUSES,
+  verifyRedirectSignature,
 } from './resources/sessions';
 export type {
   ChargeCurrency,

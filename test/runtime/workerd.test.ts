@@ -46,9 +46,14 @@ describe('Cloudflare Workers (workerd) runtime smoke suite', () => {
 import {
   Kashier,
   createOrderHash,
+  hmacSha256Hex,
   verifyHmacSha256Hex,
+  verifyRedirectSignature,
+  parseRedirectParams,
+  REDIRECT_SIGNATURE_FIELDS,
   KashierConfigError,
   KashierApiError,
+  KashierSignatureError,
 } from './kashier-sdk.mjs';
 import { HttpClient } from './http-bundle.mjs';
 import { validateConfig } from './auth-bundle.mjs';
@@ -216,6 +221,164 @@ export default {
       });
     }
 
+    if (url.pathname === '/smoke-sessions') {
+      const paymentApiKey = 'workerd_redirect_secret_key_999';
+      const seenSessionRequests = [];
+
+      const sessionFetch = async (input, init) => {
+        const reqUrl = String(input);
+        const h = init.headers;
+        seenSessionRequests.push({
+          method: init.method ?? 'GET',
+          url: reqUrl,
+          auth: h.get('authorization') ?? '',
+          apiKey: h.get('api-key') ?? '',
+        });
+
+        if (init.method === 'POST' && reqUrl.endsWith('/v3/payment/sessions')) {
+          return new Response(
+            JSON.stringify({
+              _id: 'sess-workerd-1',
+              sessionUrl: 'https://payments.kashier.io/session/sess-workerd-1?mode=test',
+              status: 'CREATED',
+              merchantId: 'mid-workerd-1',
+              expireAt: '2026-12-01T00:00:00.000Z',
+              failureAttempts: 0,
+              capturedAmount: 0,
+              refundedAmount: 0,
+              paymentParams: {
+                amount: 100,
+                currency: 'EGP',
+                order: 'ORD-WRK-1',
+                merchantRedirect: 'https://merchant.example.com/cb',
+              },
+              history: [{ status: 'CREATED', date: '2026-11-29T00:00:00.000Z' }],
+              webhookNotifications: [],
+              createdAt: '2026-11-29T00:00:00.000Z',
+              updatedAt: '2026-11-29T00:00:00.000Z',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        if (reqUrl.includes('/v3/payment/sessions/sess-workerd-1/payment')) {
+          return new Response(
+            JSON.stringify({
+              message: 'Success',
+              data: {
+                sessionId: 'sess-workerd-1',
+                status: 'PAID',
+                createdAt: '2026-11-29T00:00:00.000Z',
+                updatedAt: '2026-11-29T00:01:00.000Z',
+                merchantId: 'mid-workerd-1',
+                merchantOrderId: 'ORD-WRK-1',
+                amount: '100',
+                currency: 'EGP',
+                method: 'card',
+                orderId: 'KASH-WRK-1',
+                paymentChannel: 'ONLINE',
+                rfsDate: 'NA',
+                lastTransactionType: 'PAYMENT',
+                issuerAuthorizationCode: 'NA',
+                history: [],
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            data: [{ _id: 'sess-workerd-1', status: 'CREATED' }],
+            pagination: { page: 1, limit: 10, total: 1 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      };
+
+      const client = new Kashier({
+        merchantId: 'mid-workerd-1',
+        secretKey: 'ksk_test_workerd_sessions_secret',
+        paymentApiKey,
+        mode: 'test',
+        fetch: sessionFetch,
+      });
+
+      const created = await client.sessions.create({
+        amount: '100',
+        currency: 'EGP',
+        order: 'ORD-WRK-1',
+        expireAt: '2026-12-01T00:00:00.000Z',
+        merchantRedirect: 'https://merchant.example.com/cb',
+        customer: { email: 'worker@example.com' },
+      });
+      const listed = await client.sessions.list({ page: 1, limit: 10 });
+      const statusDetails = await client.sessions.getStatus('sess-workerd-1');
+
+      const canonical = REDIRECT_SIGNATURE_FIELDS.map((field) => {
+        const vals = {
+          paymentStatus: 'SUCCESS',
+          merchantOrderId: 'ORD-WRK-1',
+          orderId: 'KASH-WRK-1',
+          cardBrand: '',
+          amount: '100',
+          currency: 'EGP',
+        };
+        return field + '=' + (vals[field] ?? 'null');
+      }).join('&');
+      const sig = await hmacSha256Hex(paymentApiKey, canonical);
+
+      const callbackUrl =
+        'https://merchant.example.com/cb?paymentStatus=SUCCESS&merchantOrderId=ORD-WRK-1' +
+        '&orderId=KASH-WRK-1&cardBrand=&amount=100&currency=EGP&mode=test&signature=' +
+        sig;
+
+      const boundVerify = await client.sessions.verifyRedirectSignature(callbackUrl);
+      const standaloneVerify = await verifyRedirectSignature(callbackUrl, paymentApiKey);
+      const boundParsed = await client.sessions.parseRedirectParams(callbackUrl);
+      const standaloneParsed = await parseRedirectParams(callbackUrl, paymentApiKey);
+
+      const tamperedUrl = callbackUrl.replace('amount=100', 'amount=999');
+      const tamperedVerify = await client.sessions.verifyRedirectSignature(tamperedUrl);
+      let tamperedErrorCode = '';
+      let tamperedLeakedKey = true;
+      try {
+        await client.sessions.parseRedirectParams(tamperedUrl);
+      } catch (err) {
+        if (err instanceof KashierSignatureError) {
+          tamperedErrorCode = err.code ?? '';
+          tamperedLeakedKey =
+            err.message.includes(paymentApiKey) ||
+            JSON.stringify(err.toJSON()).includes(paymentApiKey);
+        }
+      }
+
+      let missingErrorCode = '';
+      try {
+        await parseRedirectParams('/cb?paymentStatus=SUCCESS', paymentApiKey);
+      } catch (err) {
+        if (err instanceof KashierSignatureError) {
+          missingErrorCode = err.code ?? '';
+        }
+      }
+
+      return Response.json({
+        seenSessionRequests,
+        createdId: created._id,
+        listedCount: listed.data?.length ?? 0,
+        statusValue: statusDetails.status,
+        statusRfsDate: statusDetails.rfsDate,
+        boundVerify,
+        standaloneVerify,
+        boundParsed,
+        standaloneParsed,
+        tamperedVerify,
+        tamperedErrorCode,
+        tamperedLeakedKey,
+        missingErrorCode,
+      });
+    }
+
     return new Response('Not Found', { status: 404 });
   },
 };
@@ -295,5 +458,63 @@ export default {
     expect(data.authErrorName).toBe('KashierAuthError');
     expect(data.authErrorMessage).toBe('Unauthorized token [REDACTED]');
     expect(data.defaultFetchOk).toBe(true);
+  });
+
+  it('executes client.sessions CRUD/status and redirect verification inside workerd from compiled dist/index.mjs', async () => {
+    const res = await mf.dispatchFetch('http://localhost/smoke-sessions');
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as {
+      seenSessionRequests: Array<{ method: string; url: string; auth: string; apiKey: string }>;
+      createdId: string;
+      listedCount: number;
+      statusValue: string;
+      statusRfsDate: string;
+      boundVerify: boolean;
+      standaloneVerify: boolean;
+      boundParsed: Record<string, string>;
+      standaloneParsed: Record<string, string>;
+      tamperedVerify: boolean;
+      tamperedErrorCode: string;
+      tamperedLeakedKey: boolean;
+      missingErrorCode: string;
+    };
+
+    expect(data.seenSessionRequests).toEqual([
+      {
+        method: 'POST',
+        url: 'https://test-api.kashier.io/v3/payment/sessions',
+        auth: 'ksk_test_workerd_sessions_secret',
+        apiKey: 'workerd_redirect_secret_key_999',
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/sessions?page=1&limit=10',
+        auth: 'ksk_test_workerd_sessions_secret',
+        apiKey: '',
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/sessions/sess-workerd-1/payment',
+        auth: 'ksk_test_workerd_sessions_secret',
+        apiKey: '',
+      },
+    ]);
+    expect(data.createdId).toBe('sess-workerd-1');
+    expect(data.listedCount).toBe(1);
+    expect(data.statusValue).toBe('PAID');
+    expect(data.statusRfsDate).toBe('NA');
+    expect(data.boundVerify).toBe(true);
+    expect(data.standaloneVerify).toBe(true);
+    expect(data.boundParsed).toEqual(data.standaloneParsed);
+    expect(data.boundParsed.paymentStatus).toBe('SUCCESS');
+    expect(data.boundParsed.merchantOrderId).toBe('ORD-WRK-1');
+    expect(data.boundParsed.cardBrand).toBe('');
+    expect(data.boundParsed.mode).toBe('test');
+    expect('cardDataToken' in data.boundParsed).toBe(false);
+    expect(data.tamperedVerify).toBe(false);
+    expect(data.tamperedErrorCode).toBe('SIGNATURE_MISMATCH');
+    expect(data.tamperedLeakedKey).toBe(false);
+    expect(data.missingErrorCode).toBe('MISSING_SIGNATURE');
   });
 });

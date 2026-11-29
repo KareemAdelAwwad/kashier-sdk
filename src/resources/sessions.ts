@@ -273,15 +273,18 @@ export interface PaymentSession {
   readonly apmTraceId?: string | undefined;
   readonly createdBySystem?: boolean | undefined;
   readonly __v?: number | undefined;
+  readonly [key: string]: unknown;
 }
 
 /**
  * Raw-faithful Payment Session status details returned by `client.sessions.getStatus()`.
  *
  * @remarks
- * Kashier uses the literal `"NA"` sentinel for absent values on `method`, `orderId`,
- * `paymentChannel`, `rfsDate`, `lastTransactionType`, and `issuerAuthorizationCode`.
- * Use `isNotApplicableSentinel()` or `normalizeSentinel()` to handle these fields safely.
+ * Kashier uses the literal `"NA"` sentinel for absent values on `orderId`,
+ * `rfsDate`, `lastTransactionType`, `issuerAuthorizationCode`, `method`, and
+ * `paymentChannel` (with `method` empirically omitted on freshly `CREATED`
+ * sessions on `test-api.kashier.io`). Use `isNotApplicableSentinel()` or
+ * `normalizeSentinel()` to handle these fields safely.
  */
 export interface PaymentSessionDetails {
   readonly sessionId: string;
@@ -292,9 +295,9 @@ export interface PaymentSessionDetails {
   readonly merchantOrderId: string;
   readonly amount: string | number;
   readonly currency: ChargeCurrency | (string & {});
-  readonly method: string | NotApplicableSentinel;
+  readonly method?: string | NotApplicableSentinel | undefined;
   readonly orderId: string | NotApplicableSentinel;
-  readonly paymentChannel: string | NotApplicableSentinel;
+  readonly paymentChannel?: string | NotApplicableSentinel | undefined;
   readonly rfsDate: string | NotApplicableSentinel;
   readonly lastTransactionType: string | NotApplicableSentinel;
   readonly issuerAuthorizationCode: string | NotApplicableSentinel;
@@ -381,6 +384,7 @@ export interface PaymentSessionListResponse {
         readonly payRfsDate?: string | undefined;
         readonly settlementBatchId?: string | undefined;
         readonly settlementWindowId?: string | undefined;
+        readonly [key: string]: unknown;
       }[]
     | undefined;
   readonly pagination?: SessionPagination | undefined;
@@ -575,6 +579,14 @@ export interface VerifiedRedirectParams {
   readonly transactionId?: string | undefined;
   readonly amount?: string | undefined;
   readonly currency?: string | undefined;
+  /**
+   * Optional environment mode query parameter (`'test'` | `'live'`).
+   *
+   * @remarks
+   * Security warning: `mode` is **excluded** from Kashier's HMAC signature (`AD-18`)
+   * and is attacker-controllable. Never use `mode` for environment routing, trust,
+   * accounting, or fulfillment decisions.
+   */
   readonly mode?: string | undefined;
   readonly signature: string;
 }
@@ -1181,7 +1193,11 @@ export async function parseRedirectParams(
   input: RedirectCallbackInput,
   paymentApiKey: string,
 ): Promise<VerifiedRedirectParams> {
-  if (typeof paymentApiKey !== 'string' || paymentApiKey.trim().length === 0) {
+  if (typeof paymentApiKey !== 'string') {
+    throw new KashierConfigError('Invalid paymentApiKey: must be a non-empty string.');
+  }
+  const trimmedKey = paymentApiKey.trim();
+  if (trimmedKey.length === 0) {
     throw new KashierConfigError('Invalid paymentApiKey: must be a non-empty string.');
   }
 
@@ -1205,7 +1221,7 @@ export async function parseRedirectParams(
     (field) => `${field}=${extracted.fields[field] ?? 'null'}`,
   ).join('&');
 
-  const isValid = await verifyHmacSha256Hex(paymentApiKey, canonicalBody, signature);
+  const isValid = await verifyHmacSha256Hex(trimmedKey, canonicalBody, signature);
   if (!isValid) {
     throw new KashierSignatureError('Redirect callback signature verification failed.', {
       code: 'SIGNATURE_MISMATCH',

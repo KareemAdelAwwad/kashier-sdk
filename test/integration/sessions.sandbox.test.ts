@@ -32,15 +32,17 @@ const hasSandboxCredentials = Boolean(merchantId && secretKey && paymentApiKey);
 function assertNoCredentialLeak(value: unknown, secrets: readonly string[]): void {
   const serialized =
     value instanceof KashierApiError
-      ? `${value.message}\n${JSON.stringify(value.toJSON())}`
+      ? `${value.message}\n${value.stack ?? ''}\n${JSON.stringify(value.toJSON())}`
       : value instanceof Error
         ? `${value.name}: ${value.message}\n${value.stack ?? ''}`
         : JSON.stringify(value);
 
   for (const secret of secrets) {
-    expect(serialized).not.toContain(secret);
+    expect(serialized.includes(secret), 'Secret leaked in integration error payload').toBe(false);
   }
-  expect(serialized).not.toMatch(/ksk_(?:test|live)_/i);
+  expect(/ksk_(?:test|live)_/i.test(serialized), 'ksk_ key pattern leaked in error payload').toBe(
+    false,
+  );
 }
 
 describe.skipIf(!hasSandboxCredentials)(
@@ -118,6 +120,12 @@ describe.skipIf(!hasSandboxCredentials)(
         expect(details.history.length).toBeGreaterThanOrEqual(1);
 
         // Fresh CREATED session preserves literal "NA" sentinels on unset settlement fields
+        // and may omit `method` / `paymentChannel` (or populate them as "NA")
+        expect(details.method === undefined || typeof details.method === 'string').toBe(true);
+        expect(
+          details.paymentChannel === undefined || typeof details.paymentChannel === 'string',
+        ).toBe(true);
+        expect(normalizeSentinel(details.method)).toBeUndefined();
         expect(details.orderId).toBe('NA');
         expect(details.rfsDate).toBe('NA');
         expect(details.lastTransactionType).toBe('NA');

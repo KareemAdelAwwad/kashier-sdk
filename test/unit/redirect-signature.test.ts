@@ -251,7 +251,48 @@ describe('Redirect callback signature verification (AD-18)', () => {
         caught = err;
       }
       expect(caught).toBeInstanceOf(KashierConfigError);
+      const cfgErr = caught as KashierConfigError;
+      if (badKey !== null && badKey !== undefined && String(badKey).trim().length > 0) {
+        expect(cfgErr.message).not.toContain(String(badKey));
+        expect(JSON.stringify(cfgErr.toJSON())).not.toContain(String(badKey));
+      }
     }
+  });
+
+  it('trims padded paymentApiKey consistently with client.sessions and handles array/omitted/empty mode', async () => {
+    const fields = {
+      paymentStatus: 'SUCCESS',
+      merchantOrderId: 'ORD-TRIM-MODE',
+      amount: '50',
+      currency: 'EGP',
+    };
+    const { signature } = signCanonicalNodeCrypto(fields);
+    const paddedKey = `  ${TEST_PAYMENT_API_KEY}\n`;
+
+    const client = new Kashier({
+      merchantId: 'MID-TRIM-1',
+      secretKey: 'ksk_test_trim_secret',
+      paymentApiKey: paddedKey,
+      mode: 'test',
+    });
+
+    expect(await client.sessions.verifyRedirectSignature({ ...fields, signature })).toBe(true);
+    expect(await verifyRedirectSignature({ ...fields, signature }, paddedKey)).toBe(true);
+
+    const fromOmittedMode = await parseRedirectParams({ ...fields, signature }, paddedKey);
+    expect('mode' in fromOmittedMode).toBe(false);
+
+    const fromArrayMode = await parseRedirectParams(
+      { ...fields, mode: ['test'], signature },
+      paddedKey,
+    );
+    expect(fromArrayMode.mode).toBe('test');
+
+    const fromEmptyArrayMode = await parseRedirectParams(
+      { ...fields, mode: [] as readonly string[], signature },
+      paddedKey,
+    );
+    expect('mode' in fromEmptyArrayMode).toBe(false);
   });
 
   it('fails closed with MALFORMED_PAYLOAD on unparseable URLs, non-objects, duplicate signed keys, and non-string signed fields', async () => {

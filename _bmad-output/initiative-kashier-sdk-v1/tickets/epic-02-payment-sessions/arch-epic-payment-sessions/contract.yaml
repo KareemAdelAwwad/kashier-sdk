@@ -13,6 +13,7 @@ dependencies:
   empirical_fixtures:
     - "../../../../../test/contract/fixtures/oq-1-connected-account.json"
     - "../../../../../test/contract/fixtures/oq-3-session-fields.json"
+    - "../../../../../test/contract/fixtures/oq-e02-1-sessions-list.json"
 
 public_exports_delta:
   entry: "."
@@ -282,9 +283,9 @@ domain_types:
       merchantOrderId: "string"
       amount: "string | number"
       currency: "ChargeCurrency | (string & {})"
-      method: "string | NotApplicableSentinel"
+      method: "string | NotApplicableSentinel | undefined (omitted on freshly CREATED sessions on test-api.kashier.io)"
       orderId: "string | NotApplicableSentinel"
-      paymentChannel: "string | NotApplicableSentinel"
+      paymentChannel: "string | NotApplicableSentinel | undefined"
       rfsDate: "string | NotApplicableSentinel"
       lastTransactionType: "string | NotApplicableSentinel"
       issuerAuthorizationCode: "string | NotApplicableSentinel"
@@ -302,10 +303,11 @@ domain_types:
     totalPages: "number | undefined"
     lastPage: "number | undefined"
   PaymentSessionListResponse:
-    envelope_note: "Preserves Kashier's raw paginated object without double-nesting .data.data; exact live keys confirmed in E02 opt-in sandbox integration test (OQ-E02-1)."
+    envelope_note: "Empirically confirmed (OQ-E02-1, oq-e02-1-sessions-list.json): returns { message, data, pagination: { total, limit, page, pages }, stats } without double-nesting .data.data; data items are summarized session projections omitting create-only fields (sessionUrl, expireAt, failureAttempts, history, webhookNotifications, paymentParams.merchantRedirect) with open index signature; page/limit query params are accepted and enforced when passed."
     fields:
-      data: "readonly PaymentSession[] | undefined"
+      data: "readonly (summarized PaymentSession item with optional create-only/settlement fields and readonly [key: string]: unknown)[] | undefined"
       pagination: "SessionPagination | undefined"
+      stats: "{ paidOrders?: { count?: number | undefined; amount?: number | undefined; topMethod?: string | undefined; readonly [key: string]: unknown } | undefined; unpaidOrders?: { count?: number | undefined; amount?: number | undefined; readonly [key: string]: unknown } | undefined; readonly [key: string]: unknown } | undefined"
       message: "string | undefined"
       status: "string | undefined"
       total: "number | undefined"

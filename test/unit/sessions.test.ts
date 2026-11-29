@@ -12,6 +12,7 @@ import {
   KashierConfigError,
   type KashierIframeMessage,
   KashierServerError,
+  KashierTimeoutError,
   normalizeSentinel,
   type PaymentSession,
   type PaymentSessionDetails,
@@ -395,6 +396,14 @@ describe('client.sessions.create', () => {
         input: { ...VALID_BASE_PARAMS, merchantRedirect: 'http:\\\\example.com/cb' },
       },
       {
+        label: 'empty-host https merchantRedirect',
+        input: { ...VALID_BASE_PARAMS, merchantRedirect: 'https://' },
+      },
+      {
+        label: 'invalid-bracket-host merchantRedirect',
+        input: { ...VALID_BASE_PARAMS, merchantRedirect: 'https://[bad/cb' },
+      },
+      {
         label: 'pre-encoded serverWebhook',
         input: { ...VALID_BASE_PARAMS, serverWebhook: 'https%3A%2F%2Fexample.com%2Fhook' },
       },
@@ -409,6 +418,10 @@ describe('client.sessions.create', () => {
       {
         label: 'backslash-malformed serverWebhook',
         input: { ...VALID_BASE_PARAMS, serverWebhook: 'http:\\\\example.com/hook' },
+      },
+      {
+        label: 'out-of-range-port serverWebhook',
+        input: { ...VALID_BASE_PARAMS, serverWebhook: 'https://example.com:99999/hook' },
       },
       { label: 'missing customer', input: { ...VALID_BASE_PARAMS, customer: undefined } },
       { label: 'null customer', input: { ...VALID_BASE_PARAMS, customer: null } },
@@ -595,7 +608,22 @@ describe('client.sessions.list', () => {
 
 describe('client.sessions.getStatus', () => {
   it('URL-encodes sessionId, uses secretKey auth, and unwraps all 14 SessionStatus values with NA sentinels without throwing', async () => {
-    expect(SESSION_STATUSES).toHaveLength(14);
+    expect(SESSION_STATUSES).toEqual([
+      'CREATED',
+      'OPENED',
+      'PENDING',
+      'ABANDONED',
+      'PAID',
+      'FAILED',
+      'EXPIRED',
+      'AUTHORIZED',
+      'REFUNDED',
+      'PARTIALLY_REFUNDED',
+      'REFUND_PENDING',
+      'VOIDED',
+      'REVERSED',
+      'REJECTED',
+    ]);
     expect(Object.isFrozen(SESSION_STATUSES)).toBe(true);
 
     let statusIndex = 0;
@@ -666,16 +694,22 @@ describe('client.sessions.getStatus', () => {
   it('throws KashierApiError with httpStatus 200 and scrubbed rawBody on malformed 200 envelopes', async () => {
     const legacySecret = 'legacy_unprefixed_secret_do_not_leak_999';
     const paymentKey = 'legacy_payment_api_key_do_not_leak_888';
+    const transferKey = 'legacy_transfer_api_key_do_not_leak_777';
 
     const malformedBodies: unknown[] = [
       null,
       [],
       'plain-string-body',
       {},
-      { message: 'ok', leakedSecret: legacySecret, leakedPayKey: paymentKey },
+      {
+        message: 'ok',
+        leakedSecret: legacySecret,
+        leakedPayKey: paymentKey,
+        leakedTransferKey: transferKey,
+      },
       { message: 'ok', data: null },
       { message: 'ok', data: [] },
-      { message: 'ok', data: `leaked ${legacySecret} and ${paymentKey}` },
+      { message: 'ok', data: `leaked ${legacySecret}, ${paymentKey}, and ${transferKey}` },
     ];
 
     let idx = 0;
@@ -689,6 +723,7 @@ describe('client.sessions.getStatus', () => {
       merchantId: 'MID-STATUS-MALFORMED',
       secretKey: legacySecret,
       paymentApiKey: paymentKey,
+      transferApiKey: transferKey,
       mode: 'live',
       fetch,
     });
@@ -708,7 +743,47 @@ describe('client.sessions.getStatus', () => {
       const serialized = JSON.stringify(apiErr.toJSON());
       expect(serialized).not.toContain(legacySecret);
       expect(serialized).not.toContain(paymentKey);
+      expect(serialized).not.toContain(transferKey);
     }
+  });
+
+  it('forwards per-request RequestOptions (headers and AbortSignal) across create, list, and getStatus', async () => {
+    const { fetch, calls } = createMockFetch((req) =>
+      req.url.endsWith('/payment')
+        ? jsonResponse({ message: 'Success', data: buildSampleDetails('CREATED') })
+        : req.method === 'POST'
+          ? jsonResponse(buildSampleSession())
+          : jsonResponse({ data: [] }),
+    );
+    const client = new Kashier({
+      merchantId: 'MID-OPTS-001',
+      secretKey: 'ksk_test_secret_opts',
+      paymentApiKey: 'pay-api-key-opts',
+      mode: 'test',
+      fetch,
+    });
+
+    await client.sessions.create(VALID_BASE_PARAMS, { headers: { 'X-Trace-Id': 'trace-create' } });
+    await client.sessions.list({ page: 1 }, { headers: { 'X-Trace-Id': 'trace-list' } });
+    await client.sessions.getStatus('sess-opts-1', { headers: { 'X-Trace-Id': 'trace-status' } });
+
+    expect(calls.map((c) => c.headers.get('x-trace-id'))).toEqual([
+      'trace-create',
+      'trace-list',
+      'trace-status',
+    ]);
+
+    const controller = new AbortController();
+    controller.abort(new Error('cancelled'));
+    await expect(
+      client.sessions.create(VALID_BASE_PARAMS, { signal: controller.signal }),
+    ).rejects.toBeInstanceOf(KashierTimeoutError);
+    await expect(
+      client.sessions.list(undefined, { signal: controller.signal }),
+    ).rejects.toBeInstanceOf(KashierTimeoutError);
+    await expect(
+      client.sessions.getStatus('sess-opts-1', { signal: controller.signal }),
+    ).rejects.toBeInstanceOf(KashierTimeoutError);
   });
 });
 

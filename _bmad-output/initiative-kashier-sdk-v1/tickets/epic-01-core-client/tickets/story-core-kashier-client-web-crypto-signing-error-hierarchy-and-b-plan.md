@@ -3,7 +3,7 @@ title: 'Core Kashier client, Web Crypto signing, error hierarchy, and base types
 type: feature
 ticket: 1
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '631dfeca29f70aa303af38b53eb4773543392145'
 route: full
 route_source: auto

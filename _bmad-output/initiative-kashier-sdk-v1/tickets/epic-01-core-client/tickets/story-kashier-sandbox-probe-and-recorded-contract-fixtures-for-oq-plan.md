@@ -3,7 +3,7 @@ title: 'Kashier sandbox probe and recorded contract fixtures for OQ-1 through OQ
 type: feature
 ticket: 3
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '2cbd1975c3188a92296302ddce2f7f6dddb818ad'
 route: full
 route_source: auto

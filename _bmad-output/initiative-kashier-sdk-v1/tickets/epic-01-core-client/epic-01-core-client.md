@@ -13,6 +13,7 @@ companions:
   - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/arch-epic-core-client/contract.yaml
 after: []
 refined: true
+status: done
 risk: high
 ---
 
@@ -74,3 +75,4 @@ Developers instantiate isolated concurrent `Kashier` clients across Node 20+, Bu
 - Decision: 2026-11-29 — Story 2 verifies `R8` by executing all 5 CI gates locally and validating `.github/workflows/ci.yml` (no live GitHub push required during Story 2 build).
 - Decision: 2026-11-29 — Kashier test credentials are available for Story 3 (supplied strictly via local gitignored env vars at probe runtime; never stored in repo tickets or fixtures).
 - High-risk check: Before closing `epic-01-core-client`, inspect the packed tarball via `npm pack --dry-run` (confirming only `dist/` ships and `scripts/probe-sandbox.ts` is excluded), spot-check generated `.d.mts`/`.d.cts` declarations for ambient type or `any` leaks, and scan `test/contract/fixtures/` for any unredacted credentials or live MIDs.
+- Decision: 2026-11-29 — Closed `epic-01-core-client` (`status: done`; stories `1.1`, `1.2`, `1.3` marked `done`) after independent Closure validation passed all `Done when` criteria, `R1`–`R9`, `C1`–`C6`, retrospective remediations `AI-1`–`AI-4` (commit `bc72c97`), and the High-risk check (8-file tarball excluding `scripts/`, 0 `any`/ambient leaks in `.d.mts`/`.d.cts`, 0 PII/secrets in fixtures). `AI-5` applied to `E02`, `E03`, `E05`, and initiative; `AI-6` remains deferred.

@@ -5,6 +5,7 @@ parent: none
 sources:
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
+  - docs/decisions/adr-sandbox-probe-wire-contracts.md
 companions:
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
@@ -62,14 +63,11 @@ TypeScript developers and multi-tenant SaaS backends eliminate fragile hand-roll
 
 - prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, sections OKRs, Scope and non-goals, Invariants, Shared nouns and seams, Journeys, Epic map, Deferred decisions and risks
 - architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1–AD-10), Consistency conventions, Stack, Structural seed and operations, Contract index, Capability map
+- decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-1–OQ-5
 
 ## Notes
 
-- Open question: OQ-1 — Confirm via E01 sandbox probe whether `POST /v3/payment/sessions` expects `connectedAccount` as `string` or `{ merchantId }`; `epic-02-payment-sessions` waits before type freeze.
-- Open question: OQ-2 — Confirm via E01 sandbox probe whether `GET /v3/cards/customer` and `DELETE /v3/cards/tokens/{token}` require `Authorization` + `Kashier-Hash` or `Kashier-Hash` only (plus `DELETE` `merchantId` param); `epic-05-tokens-recurring` waits before type freeze.
-- Open question: OQ-3 — Confirm via E01 sandbox probe Payment Session `customer` optionality, accepted `type` values (`"external"` vs. `"one-time"`), raw vs. URI-encoded `merchantRedirect`, and `order` vs. `merchantOrderId` on recurring sessions; `epic-02-payment-sessions` and `epic-05-tokens-recurring` wait before type freeze.
-- Open question: OQ-4 — Confirm via E01 sandbox probe Pay-with-Token `CONTAUTH` vs. `RECURRING` and `installments.planId` vs. `plandId`; `epic-05-tokens-recurring` waits before type freeze.
-- Open question: OQ-5 — Confirm via E01 sandbox probe dedicated `PUT api/v3/payment/{refund,void,capture,reversal}/{orderId}` vs. unified `PUT fep/v3/orders/{orderId}`, FEP `REVERSAL` acceptance, and `autoVoid`/`targetTransactionId` behavior; `epic-03-orders-reconciliation` waits before type freeze.
+- Decision: 2026-11-29 — `OQ-1`–`OQ-5` settled by `E01` sandbox probe ADR (`docs/decisions/adr-sandbox-probe-wire-contracts.md`, commit `348cef8` + `bc72c97`, `test/contract/fixtures/probe-summary.json`) and carried into `E02`, `E03`, and `E05` (`AI-5`): `OQ-1`, `OQ-2`, `OQ-3`, and `OQ-5` empirically verified; `OQ-4` recorded as `account_gated` and resolved in `E05` via safe union typing or vaulted 3DS token / Kashier support confirmation per `OKR-3`.
 - Parked: OKR-1 Excellent (reuse unchanged across `2+` separate projects), OKR-2 Excellent (zero breaking public API changes across v1.x minor releases), and OKR-3 Excellent (automated CI OpenAPI drift check) — post-v1.0 adoption and release-governance targets outside v1.0 epic scope (see Architecture Spine `Explicitly deferred decisions`).
 - Decision: 2026-11-29 — Package name locked as `kashier-sdk`; PRD `OQ-6` (wire-typo and sentinel ergonomics) resolved by Architecture Spine `AD-5` (raw-faithful wire keys + companion helpers), and `createOrderHash` `amount` locked as strictly `string` by `AD-6`.
 - Decision: 2026-11-29 — Approved verbatim 6-epic split from PRD Epic Map in build order `1`–`6`; kept flat dependency fan-out (`E02`, `E03`, `E04`, `E06` after `E01`; `E05` after `E01`, `E02`, `E04`) with `E01` owning shared `src/types/` and `"NA"` sentinel helpers (declined serializing `E05` after `E03`).

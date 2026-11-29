@@ -3,7 +3,7 @@ title: 'Dual-host HTTP transport, safe retries, telemetry hooks, and verified pa
 type: feature
 ticket: 2
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'e1fe9a223f8934e9d8c66e65578bcf2a62689c97'
 route: full
 route_source: auto

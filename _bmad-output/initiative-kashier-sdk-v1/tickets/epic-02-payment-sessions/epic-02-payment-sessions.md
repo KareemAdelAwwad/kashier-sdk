@@ -8,6 +8,7 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
+  - docs/decisions/adr-sandbox-probe-wire-contracts.md
 companions: []
 after:
   - epic-01-core-client
@@ -41,8 +42,9 @@ Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verif
 - parent — _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md, sections Requirements (R2), Constraints (C1–C6), Done when, Boundaries
 - prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, sections Shared nouns and seams, Journeys (UJ-1, UJ-2), Epic map (E02), Deferred decisions and risks (OQ-1, OQ-3)
 - architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1–AD-6, AD-10), Contract index, Capability map
+- decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-1, OQ-3
 
 ## Notes
 
 - Waits on `epic-01-core-client` because: Needs instantiable client, dual-host HTTP transport, Web Crypto HMAC engine, shared `ChargeCurrency` and `"NA"` sentinel helpers, opt-in sandbox harness, and sandbox probe outcomes for `OQ-1` and `OQ-3`.
-- Open question: Freeze `connectedAccount` (`OQ-1`) and `customer`/`type`/`merchantRedirect` (`OQ-3`) wire serializers only after `E01` sandbox probe fixtures land.
+- Decision: 2026-11-29 — `OQ-1` and `OQ-3` settled by `E01` sandbox probe ADR (`docs/decisions/adr-sandbox-probe-wire-contracts.md`, fixtures in `test/contract/fixtures/probe-summary.json`): `POST api/v3/payment/sessions` requires `connectedAccount` as a `string` MID (`{ merchantId }` rejected with HTTP `400`), `customer` is required even without `saveCard`, `merchantRedirect` must be a raw URL (not URI-encoded), and both `type: "one-time"` and `type: "external"` are accepted.

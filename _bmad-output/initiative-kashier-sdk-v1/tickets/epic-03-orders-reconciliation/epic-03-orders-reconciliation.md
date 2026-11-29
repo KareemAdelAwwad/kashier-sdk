@@ -8,6 +8,7 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
+  - docs/decisions/adr-sandbox-probe-wire-contracts.md
 companions: []
 after:
   - epic-01-core-client
@@ -41,8 +42,9 @@ Callers reconcile any Kashier order truthfully — including HTTP `200` declines
 - parent — _bmad-output/initiative-kashier-sdk-v1/initiative-kashier-sdk-v1.md, sections Requirements (R3), Constraints (C1–C6), Done when, Boundaries
 - prd — _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md, sections Shared nouns and seams, Journeys (UJ-1, UJ-2), Epic map (E03), Deferred decisions and risks (OQ-5)
 - architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1–AD-5, AD-7, AD-10), Contract index, Capability map
+- decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, section OQ-5
 
 ## Notes
 
 - Waits on `epic-01-core-client` because: Needs instantiable client, dual-host `api`/`fep` transport, 8-shape error normalizer, shared status and `"NA"` sentinel helpers, opt-in sandbox harness, and sandbox probe outcomes for `OQ-5`.
-- Open question: Freeze mutation paths (`PUT fep/v3/orders/{orderId}` vs. `PUT api/v3/payment/*`), `REVERSAL` acceptance, and `autoVoid`/`targetTransactionId` fields only after `E01` sandbox probe `OQ-5` resolves.
+- Decision: 2026-11-29 — `OQ-5` settled by `E01` sandbox probe ADR (`docs/decisions/adr-sandbox-probe-wire-contracts.md`, fixtures in `test/contract/fixtures/probe-summary.json`): `REFUND` and `CAPTURE` (`autoVoid`) reach order lookup on both `PUT fep/v3/orders/{orderId}` and `PUT api/v3/payment/{refund,capture}/{orderId}`; `VOID` must route to `PUT fep/v3/orders/{orderId}` (`api` route returns `Not Found`); `REVERSAL` must route to `PUT api/v3/payment/reversal/{orderId}` (`fep` rejects `REVERSAL` with HTTP `400` even with a `transaction` payload).

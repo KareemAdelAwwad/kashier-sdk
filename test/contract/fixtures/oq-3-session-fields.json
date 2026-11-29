@@ -1,0 +1,347 @@
+{
+  "id": "OQ-3",
+  "title": "Payment Session customer, type, merchantRedirect, order vs merchantOrderId & agreement",
+  "question": "Whether customer is optional without saveCard, accepted type values, raw vs URL-encoded merchantRedirect, and order vs merchantOrderId + agreement on recurring sessions.",
+  "mode": "test",
+  "generatedAt": "2026-11-29T18:15:54.219Z",
+  "hosts": ["api"],
+  "status": "verified",
+  "observedShape": "oq3-session-no-customer-one-time-raw-redirect: HTTP 400 (\"customer\" is required); oq3-session-external-raw-redirect: HTTP 200; oq3-session-one-time-encoded-redirect: HTTP 400 (\"merchantRedirect\" must be a valid URL); oq3-session-recurring-with-order: HTTP 200; oq3-session-recurring-with-merchant-order-id: HTTP 200",
+  "cases": [
+    {
+      "id": "oq3-session-no-customer-one-time-raw-redirect",
+      "description": "POST /v3/payment/sessions omitting customer, type=\"one-time\", raw merchantRedirect",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "order": "PROBE-SDK-1795976154219-OQ3A",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https://example.com/kashier/callback?src=probe",
+        "type": "one-time"
+      },
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "\"customer\" is required",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "38",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:50 GMT",
+        "etag": "W/\"26-rVTpQwZCZbstUPsu9GMl8QPbVNU\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "292"
+      },
+      "responseBody": {
+        "message": "\"customer\" is required"
+      }
+    },
+    {
+      "id": "oq3-session-external-raw-redirect",
+      "description": "POST /v3/payment/sessions with type=\"external\", raw valid merchantRedirect, and customer",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "order": "PROBE-SDK-1795976154219-OQ3B1",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https://example.com/kashier/callback?src=probe",
+        "type": "external",
+        "customer": {
+          "email": "probe@example.com",
+          "reference": "probe-cust-oq3b1"
+        }
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "1035",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:50 GMT",
+        "etag": "W/\"40b-Fl9KrQXAb7tn0vti/tvWaei/wug\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "291"
+      },
+      "responseBody": {
+        "merchantId": "MID-TEST-REDACTED",
+        "status": "CREATED",
+        "apiKey": "[REDACTED]",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "failureAttempts": 0,
+        "capturedAmount": 0,
+        "refundedAmount": 0,
+        "paymentParams": {
+          "amount": 10,
+          "originalAmount": 10,
+          "currency": "EGP",
+          "order": "PROBE-SDK-1795976154219-OQ3B1",
+          "merchantRedirect": "https://example.com/kashier/callback?src=probe",
+          "immediateRedirect": false,
+          "display": "en",
+          "hash": "[REDACTED]",
+          "storeName": "[REDACTED]",
+          "store": "[REDACTED]",
+          "type": "external",
+          "allowedMethods": "",
+          "customer": {
+            "email": "probe@example.com",
+            "reference": "probe-cust-oq3b1"
+          },
+          "disableDiscount": false
+        },
+        "history": [
+          {
+            "status": "CREATED",
+            "date": "2026-11-29T18:15:50.781Z"
+          }
+        ],
+        "apmTraceId": "769b39bfeb94163b7fad0865c9dc64ff",
+        "createdBySystem": false,
+        "_id": "6b0c6bd6845088f64f137c3b",
+        "webhookNotifications": [],
+        "createdAt": "2026-11-29T18:15:50.782Z",
+        "updatedAt": "2026-11-29T18:15:50.782Z",
+        "__v": 0,
+        "sessionUrl": "https://payments.kashier.io/session/6b0c6bd6845088f64f137c3b?mode=test"
+      }
+    },
+    {
+      "id": "oq3-session-one-time-encoded-redirect",
+      "description": "POST /v3/payment/sessions with type=\"one-time\", URL-encoded merchantRedirect, and customer",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "order": "PROBE-SDK-1795976154219-OQ3B2",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https%3A%2F%2Fexample.com%2Fkashier%2Fcallback%3Fsrc%3Dprobe",
+        "type": "one-time",
+        "customer": {
+          "email": "probe@example.com",
+          "reference": "probe-cust-oq3b2"
+        }
+      },
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "\"merchantRedirect\" must be a valid URL",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "54",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:51 GMT",
+        "etag": "W/\"36-F6fJqzxkttNpVfDrhHeFaDOya3w\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "290"
+      },
+      "responseBody": {
+        "message": "\"merchantRedirect\" must be a valid URL"
+      }
+    },
+    {
+      "id": "oq3-session-recurring-with-order",
+      "description": "POST /v3/payment/sessions recurring with order, saveCard=\"forced\", interactionSource=\"RECURRING\", agreement",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "order": "PROBE-SDK-1795976154219-OQ3C",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https://example.com/kashier/callback",
+        "type": "one-time",
+        "saveCard": "forced",
+        "interactionSource": "RECURRING",
+        "agreement": {
+          "type": "RECURRING"
+        },
+        "customer": {
+          "email": "probe@example.com",
+          "reference": "probe-cust-oq3c"
+        }
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "1108",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:51 GMT",
+        "etag": "W/\"454-+JbCLXQ5VmjFWv7XcNim+YNQiJE\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "289"
+      },
+      "responseBody": {
+        "merchantId": "MID-TEST-REDACTED",
+        "status": "CREATED",
+        "apiKey": "[REDACTED]",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "failureAttempts": 0,
+        "capturedAmount": 0,
+        "refundedAmount": 0,
+        "paymentParams": {
+          "amount": 10,
+          "originalAmount": 10,
+          "currency": "EGP",
+          "order": "PROBE-SDK-1795976154219-OQ3C",
+          "merchantRedirect": "https://example.com/kashier/callback",
+          "immediateRedirect": false,
+          "display": "en",
+          "hash": "[REDACTED]",
+          "storeName": "[REDACTED]",
+          "store": "[REDACTED]",
+          "type": "one-time",
+          "allowedMethods": "",
+          "customer": {
+            "email": "probe@example.com",
+            "reference": "probe-cust-oq3c"
+          },
+          "saveCard": "forced",
+          "interactionSource": "RECURRING",
+          "agreement": {
+            "type": "RECURRING"
+          },
+          "disableDiscount": false
+        },
+        "history": [
+          {
+            "status": "CREATED",
+            "date": "2026-11-29T18:15:51.841Z"
+          }
+        ],
+        "apmTraceId": "6059316d16277d164a7996884a54d5f5",
+        "createdBySystem": false,
+        "_id": "6b0c6bd7845088f64f137c3e",
+        "webhookNotifications": [],
+        "createdAt": "2026-11-29T18:15:51.843Z",
+        "updatedAt": "2026-11-29T18:15:51.843Z",
+        "__v": 0,
+        "sessionUrl": "https://payments.kashier.io/session/6b0c6bd7845088f64f137c3e?mode=test"
+      }
+    },
+    {
+      "id": "oq3-session-recurring-with-merchant-order-id",
+      "description": "POST /v3/payment/sessions recurring using merchantOrderId instead of order + agreement",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "merchantOrderId": "PROBE-SDK-1795976154219-OQ3D",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https://example.com/kashier/callback",
+        "type": "one-time",
+        "saveCard": "forced",
+        "agreement": {
+          "type": "RECURRING"
+        },
+        "customer": {
+          "email": "probe@example.com",
+          "reference": "probe-cust-oq3d"
+        }
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "1076",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:52 GMT",
+        "etag": "W/\"434-e+w+4Qp1egw50WZ72pZjfFJj+Lc\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "288"
+      },
+      "responseBody": {
+        "merchantId": "MID-TEST-REDACTED",
+        "status": "CREATED",
+        "apiKey": "[REDACTED]",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "failureAttempts": 0,
+        "capturedAmount": 0,
+        "refundedAmount": 0,
+        "paymentParams": {
+          "amount": 10,
+          "originalAmount": 10,
+          "currency": "EGP",
+          "order": "PROBE-SDK-1795976154219-OQ3D",
+          "merchantRedirect": "https://example.com/kashier/callback",
+          "immediateRedirect": false,
+          "display": "en",
+          "hash": "[REDACTED]",
+          "storeName": "[REDACTED]",
+          "store": "[REDACTED]",
+          "type": "one-time",
+          "allowedMethods": "",
+          "customer": {
+            "email": "probe@example.com",
+            "reference": "probe-cust-oq3d"
+          },
+          "saveCard": "forced",
+          "agreement": {
+            "type": "RECURRING"
+          },
+          "disableDiscount": false
+        },
+        "history": [
+          {
+            "status": "CREATED",
+            "date": "2026-11-29T18:15:52.286Z"
+          }
+        ],
+        "apmTraceId": "2a49b3095ef568aec9e3381e22e7effc",
+        "createdBySystem": false,
+        "_id": "6b0c6bd8a7143cc213378db4",
+        "webhookNotifications": [],
+        "createdAt": "2026-11-29T18:15:52.289Z",
+        "updatedAt": "2026-11-29T18:15:52.289Z",
+        "__v": 0,
+        "sessionUrl": "https://payments.kashier.io/session/6b0c6bd8a7143cc213378db4?mode=test"
+      }
+    }
+  ]
+}

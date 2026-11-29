@@ -1,0 +1,229 @@
+{
+  "id": "OQ-4",
+  "title": "Pay-with-Token CONTAUTH vs RECURRING and planId vs plandId",
+  "question": "Whether POST fep/v3/orders expects interactionSource CONTAUTH vs RECURRING and installments.planId vs plandId.",
+  "mode": "test",
+  "generatedAt": "2026-11-29T18:15:54.219Z",
+  "hosts": ["fep"],
+  "status": "account_gated",
+  "observedShape": "oq4-pay-with-token-contauth: HTTP 404 (Unsupported Card Brand); oq4-pay-with-token-recurring: HTTP 404 (Unsupported Card Brand); oq4-pay-with-token-plan-id: HTTP 404 (Unsupported Card Brand); oq4-pay-with-token-pland-id: HTTP 404 (Unsupported Card Brand)",
+  "resolutionStrategy": "Requires a vaulted sandbox card token from a completed 3DS checkout; confirm CONTAUTH vs RECURRING and planId vs plandId with Kashier support or use safe union typing in E05 per OKR-3.",
+  "cases": [
+    {
+      "id": "oq4-pay-with-token-contauth",
+      "description": "POST /v3/orders with interactionSource=\"CONTAUTH\" (recurring.md)",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "secretAndHash",
+      "requestBody": {
+        "apiOperation": "PAY",
+        "order": {
+          "amount": "10",
+          "currency": "EGP",
+          "reference": "PROBE-SDK-1795976154219-OQ4A"
+        },
+        "merchantId": "MID-TEST-REDACTED",
+        "interactionSource": "CONTAUTH",
+        "customer": {
+          "reference": "probe-cust-oq4"
+        },
+        "paymentMethod": {
+          "type": "CARD",
+          "card": {
+            "token": "probe-nonexistent-card-token-0000",
+            "agreement": {
+              "id": "probe-agreement-0000"
+            }
+          }
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Unsupported Card Brand",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:52 GMT",
+        "etag": "W/\"8c-1X86opmh6kXqS/8/3gGnP7MwSDg\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "transfer-encoding": "chunked",
+        "x-rate-limit": "240",
+        "x-rate-limit-remaining": "239"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Unsupported Card Brand"
+        },
+        "messages": {
+          "en": "Unsupported Card Brand",
+          "ar": "كارت غير مدعوم"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq4-pay-with-token-recurring",
+      "description": "POST /v3/orders with interactionSource=\"RECURRING\" (pay-with-token.md)",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "secretAndHash",
+      "requestBody": {
+        "apiOperation": "PAY",
+        "order": {
+          "amount": "10",
+          "currency": "EGP",
+          "reference": "PROBE-SDK-1795976154219-OQ4B"
+        },
+        "merchantId": "MID-TEST-REDACTED",
+        "interactionSource": "RECURRING",
+        "customer": {
+          "reference": "probe-cust-oq4"
+        },
+        "paymentMethod": {
+          "type": "CARD",
+          "card": {
+            "token": "probe-nonexistent-card-token-0000",
+            "agreement": {
+              "id": "probe-agreement-0000"
+            }
+          }
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Unsupported Card Brand",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:53 GMT",
+        "etag": "W/\"8c-1X86opmh6kXqS/8/3gGnP7MwSDg\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "transfer-encoding": "chunked"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Unsupported Card Brand"
+        },
+        "messages": {
+          "en": "Unsupported Card Brand",
+          "ar": "كارت غير مدعوم"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq4-pay-with-token-plan-id",
+      "description": "POST /v3/orders with installments.planId (docs spelling)",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "secretAndHash",
+      "requestBody": {
+        "apiOperation": "PAY",
+        "order": {
+          "amount": "10",
+          "currency": "EGP",
+          "reference": "PROBE-SDK-1795976154219-OQ4C"
+        },
+        "merchantId": "MID-TEST-REDACTED",
+        "interactionSource": "ECOMMERCE",
+        "customer": {
+          "reference": "probe-cust-oq4"
+        },
+        "paymentMethod": {
+          "type": "CARD",
+          "card": {
+            "token": "probe-nonexistent-card-token-0000"
+          }
+        },
+        "installments": {
+          "planId": "probe-plan-0000"
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Unsupported Card Brand",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:53 GMT",
+        "etag": "W/\"8c-1X86opmh6kXqS/8/3gGnP7MwSDg\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "transfer-encoding": "chunked",
+        "x-rate-limit": "240",
+        "x-rate-limit-remaining": "238"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Unsupported Card Brand"
+        },
+        "messages": {
+          "en": "Unsupported Card Brand",
+          "ar": "كارت غير مدعوم"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq4-pay-with-token-pland-id",
+      "description": "POST /v3/orders with installments.plandId (openapi.yaml typo)",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "secretAndHash",
+      "requestBody": {
+        "apiOperation": "PAY",
+        "order": {
+          "amount": "10",
+          "currency": "EGP",
+          "reference": "PROBE-SDK-1795976154219-OQ4D"
+        },
+        "merchantId": "MID-TEST-REDACTED",
+        "interactionSource": "ECOMMERCE",
+        "customer": {
+          "reference": "probe-cust-oq4"
+        },
+        "paymentMethod": {
+          "type": "CARD",
+          "card": {
+            "token": "probe-nonexistent-card-token-0000"
+          }
+        },
+        "installments": {
+          "plandId": "probe-plan-0000"
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Unsupported Card Brand",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:53 GMT",
+        "etag": "W/\"8c-1X86opmh6kXqS/8/3gGnP7MwSDg\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "transfer-encoding": "chunked"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Unsupported Card Brand"
+        },
+        "messages": {
+          "en": "Unsupported Card Brand",
+          "ar": "كارت غير مدعوم"
+        },
+        "status": "FAILURE"
+      }
+    }
+  ]
+}

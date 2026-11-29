@@ -1,0 +1,182 @@
+{
+  "id": "OQ-2",
+  "title": "/v3/cards/* authentication headers and DELETE merchantId",
+  "question": "Whether GET /v3/cards/customer and DELETE /v3/cards/tokens/{token} require Authorization + Kashier-Hash or Kashier-Hash only, plus merchantId query param on DELETE.",
+  "mode": "test",
+  "generatedAt": "2026-11-29T18:15:54.219Z",
+  "hosts": ["fep"],
+  "status": "verified",
+  "observedShape": "oq2-cards-customer-hash-only: HTTP 400 (There are no cards with this token.); oq2-cards-customer-secret-and-hash: HTTP 400 (There are no cards with this token.); oq2-cards-delete-hash-no-merchant-id: HTTP 404 (This merchant is not found on kashier, example 'MID-TEST-REDACTED'); oq2-cards-delete-hash-only-with-merchant-id: HTTP 200; oq2-cards-delete-secret-and-hash-with-merchant-id: HTTP 200",
+  "cases": [
+    {
+      "id": "oq2-cards-customer-hash-only",
+      "description": "GET /v3/cards/customer with Kashier-Hash only (openapi.yaml)",
+      "method": "GET",
+      "host": "fep",
+      "path": "/v3/cards/customer",
+      "auth": "kashierHash",
+      "requestQuery": {
+        "merchantId": "MID-TEST-REDACTED",
+        "customerReference": "probe-cust-oq2"
+      },
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "There are no cards with this token.",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "130",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:48 GMT",
+        "etag": "W/\"82-yo3hjuoFxep5uPBjdGrfu+CTC0c\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "status": "FAILURE",
+        "messages": {
+          "en": "There are no cards with this token.",
+          "ar": "There are no cards with this token."
+        },
+        "error": {}
+      }
+    },
+    {
+      "id": "oq2-cards-customer-secret-and-hash",
+      "description": "GET /v3/cards/customer with Authorization + Kashier-Hash (docs)",
+      "method": "GET",
+      "host": "fep",
+      "path": "/v3/cards/customer",
+      "auth": "secretAndHash",
+      "requestQuery": {
+        "merchantId": "MID-TEST-REDACTED",
+        "customerReference": "probe-cust-oq2"
+      },
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "There are no cards with this token.",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "130",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:49 GMT",
+        "etag": "W/\"82-yo3hjuoFxep5uPBjdGrfu+CTC0c\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "status": "FAILURE",
+        "messages": {
+          "en": "There are no cards with this token.",
+          "ar": "There are no cards with this token."
+        },
+        "error": {}
+      }
+    },
+    {
+      "id": "oq2-cards-delete-hash-no-merchant-id",
+      "description": "DELETE /v3/cards/tokens/{token} with Kashier-Hash only and no merchantId query",
+      "method": "DELETE",
+      "host": "fep",
+      "path": "/v3/cards/tokens/probe-nonexistent-card-token-0000",
+      "auth": "kashierHash",
+      "requestQuery": {
+        "customerReference": "probe-cust-oq2"
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "This merchant is not found on kashier, example 'MID-TEST-REDACTED'",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "215",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:49 GMT",
+        "etag": "W/\"d7-qZzpZGfhUjuwdVyBs8+F0+wbNWQ\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "The request object is invalid"
+        },
+        "messages": {
+          "en": "This merchant is not found on kashier, example 'MID-TEST-REDACTED'",
+          "ar": "This merchant is not found on kashier, example 'MID-TEST-REDACTED'"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq2-cards-delete-hash-only-with-merchant-id",
+      "description": "DELETE /v3/cards/tokens/{token} with Kashier-Hash only and merchantId query",
+      "method": "DELETE",
+      "host": "fep",
+      "path": "/v3/cards/tokens/probe-nonexistent-card-token-0000",
+      "auth": "kashierHash",
+      "requestQuery": {
+        "merchantId": "MID-TEST-REDACTED",
+        "customerReference": "probe-cust-oq2"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "226",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:49 GMT",
+        "etag": "W/\"e2-0Y/UKivCsoPRgv2TddgiLvJe7bU\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "status": "SUCCESS",
+        "messages": {
+          "en": "Token deleted successfully.",
+          "ar": "Token deleted successfully."
+        },
+        "response": {
+          "token": "probe-nonexistent-card-token-0000",
+          "merchantId": "MID-TEST-REDACTED",
+          "customerReference": "probe-cust-oq2"
+        }
+      }
+    },
+    {
+      "id": "oq2-cards-delete-secret-and-hash-with-merchant-id",
+      "description": "DELETE /v3/cards/tokens/{token} with Authorization + Kashier-Hash and merchantId query",
+      "method": "DELETE",
+      "host": "fep",
+      "path": "/v3/cards/tokens/probe-nonexistent-card-token-0000",
+      "auth": "secretAndHash",
+      "requestQuery": {
+        "merchantId": "MID-TEST-REDACTED",
+        "customerReference": "probe-cust-oq2"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "226",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:50 GMT",
+        "etag": "W/\"e2-0Y/UKivCsoPRgv2TddgiLvJe7bU\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "status": "SUCCESS",
+        "messages": {
+          "en": "Token deleted successfully.",
+          "ar": "Token deleted successfully."
+        },
+        "response": {
+          "token": "probe-nonexistent-card-token-0000",
+          "merchantId": "MID-TEST-REDACTED",
+          "customerReference": "probe-cust-oq2"
+        }
+      }
+    }
+  ]
+}

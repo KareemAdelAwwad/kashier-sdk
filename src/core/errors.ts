@@ -3,16 +3,22 @@ import type { KashierErrorJson } from './types';
 const REDACTED = '[REDACTED]';
 const INSPECT_CUSTOM = Symbol.for('nodejs.util.inspect.custom');
 
-const REDACTED_CANONICAL_KEYS = new Set<string>([
+export const KSK_KEY_PATTERN = /\bksk_(?:test|live)_[A-Za-z0-9_-]+\b/gi;
+
+export const REDACTED_CANONICAL_KEYS: ReadonlySet<string> = new Set<string>([
   'authorization',
   'apikey',
   'kashierhash',
   'secretkey',
   'paymentapikey',
   'transferapikey',
+  'xapikey',
+  'xkashiersignature',
+  'cookie',
+  'setcookie',
 ]);
 
-function normalizeRedactionKey(key: string): string {
+export function normalizeRedactionKey(key: string): string {
   return key.toLowerCase().replace(/[-_]/g, '');
 }
 
@@ -42,20 +48,17 @@ function prepareSecrets(secrets?: readonly string[]): string[] {
 }
 
 /**
- * Replaces literal occurrences of known secret strings with `[REDACTED]`.
+ * Replaces literal occurrences of known secret strings and `ksk_(test|live)_*` keys with `[REDACTED]`.
  */
 export function scrubString(value: string, secrets?: readonly string[]): string {
   const sorted = prepareSecrets(secrets);
-  if (sorted.length === 0) {
-    return value;
-  }
   let result = value;
   for (const secret of sorted) {
     if (result.includes(secret)) {
       result = result.split(secret).join(REDACTED);
     }
   }
-  return result;
+  return result.replace(KSK_KEY_PATTERN, REDACTED);
 }
 
 /**
@@ -152,12 +155,16 @@ function serializeCauseForJson(cause: unknown): string | undefined {
     return undefined;
   }
   if (typeof cause === 'string') {
-    return cause;
+    return scrubString(cause);
   }
   if (cause instanceof Error) {
-    return cause.message;
+    return scrubString(cause.message);
   }
-  return String(cause);
+  try {
+    return scrubString(String(cause));
+  } catch {
+    return '[Unserializable cause]';
+  }
 }
 
 /**

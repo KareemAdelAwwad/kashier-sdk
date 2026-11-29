@@ -1,0 +1,315 @@
+{
+  "id": "OQ-5",
+  "title": "Order mutation paths, REVERSAL, and autoVoid / targetTransactionId",
+  "question": "Whether PUT api/v3/payment/{refund,capture,reversal}/{orderId} matches PUT fep/v3/orders/{orderId}, REVERSAL acceptance, and autoVoid / targetTransactionId handling.",
+  "mode": "test",
+  "generatedAt": "2026-11-29T18:15:54.219Z",
+  "hosts": ["api", "fep"],
+  "status": "verified",
+  "observedShape": "oq5-fep-refund: HTTP 404 (Order not found); oq5-api-refund: HTTP 404 (Order not found); oq5-fep-void: HTTP 404 (Order not found); oq5-api-void: HTTP 404 (Not Found); oq5-fep-capture-autovoid: HTTP 404 (Order not found); oq5-api-capture-autovoid: HTTP 404 (Order not found); oq5-fep-reversal: HTTP 400 (This request is invalid); oq5-api-reversal: HTTP 404 (Order not found)",
+  "cases": [
+    {
+      "id": "oq5-fep-refund",
+      "description": "PUT fep/v3/orders/{id} REFUND with targetTransactionId",
+      "method": "PUT",
+      "host": "fep",
+      "path": "/v3/orders/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "apiOperation": "REFUND",
+        "reason": "sdk-sandbox-probe",
+        "transaction": {
+          "amount": 10,
+          "targetTransactionId": "probe-tx-0000"
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "162",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:54 GMT",
+        "etag": "W/\"a2-GQCN7JsUgoFhmbi6VjveiRxT0lc\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE",
+        "statusCode": 404
+      }
+    },
+    {
+      "id": "oq5-api-refund",
+      "description": "PUT api/v3/payment/refund/{id} with targetTransactionId",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v3/payment/refund/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "reason": "sdk-sandbox-probe",
+        "transaction": {
+          "amount": 10,
+          "targetTransactionId": "probe-tx-0000"
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "145",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:55 GMT",
+        "etag": "W/\"91-g+jcXIrzloCZSCbxi0XIa6PAkXk\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq5-fep-void",
+      "description": "PUT fep/v3/orders/{id} VOID",
+      "method": "PUT",
+      "host": "fep",
+      "path": "/v3/orders/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "apiOperation": "VOID",
+        "reason": "sdk-sandbox-probe",
+        "transaction": {
+          "amount": 10
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "162",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:55 GMT",
+        "etag": "W/\"a2-GQCN7JsUgoFhmbi6VjveiRxT0lc\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "240",
+        "x-rate-limit-remaining": "236"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE",
+        "statusCode": 404
+      }
+    },
+    {
+      "id": "oq5-api-void",
+      "description": "PUT api/v3/payment/void/{id}",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v3/payment/void/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "reason": "sdk-sandbox-probe",
+        "transaction": {
+          "amount": 10
+        }
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Not Found",
+      "responseHeaders": {
+        "connection": "Close",
+        "content-type": "text/html"
+      },
+      "responseBody": "<div style=\"border: 3px solid #4991C5; font-size: 1.2em; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; font-weight: bold; color: #0A4369; padding: 20px; margin: 20px auto; max-width: 600px; text-align: center; background-color: #f9f9f9; border-radius: 10px; box-shadow: 0 4px 8px rgba(0,0,0,0.1);\">\r\n    The specified URL cannot be found. If you believe something went wrong, Please contact support at \r\n    <a href=\"mailto:security@kashier.io\" style=\"color: #4991C5; text-decoration: none;\">security@kashier.io</a> and mention this id: 1a228855215-e1e9ce65\r\n</div>\r\n"
+    },
+    {
+      "id": "oq5-fep-capture-autovoid",
+      "description": "PUT fep/v3/orders/{id} CAPTURE with autoVoid",
+      "method": "PUT",
+      "host": "fep",
+      "path": "/v3/orders/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "apiOperation": "CAPTURE",
+        "transaction": {
+          "amount": 10
+        },
+        "autoVoid": true
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "162",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:56 GMT",
+        "etag": "W/\"a2-GQCN7JsUgoFhmbi6VjveiRxT0lc\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "240",
+        "x-rate-limit-remaining": "235"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE",
+        "statusCode": 404
+      }
+    },
+    {
+      "id": "oq5-api-capture-autovoid",
+      "description": "PUT api/v3/payment/capture/{id} with autoVoid",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v3/payment/capture/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "transaction": {
+          "amount": 10
+        },
+        "autoVoid": true
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "145",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:59 GMT",
+        "etag": "W/\"91-g+jcXIrzloCZSCbxi0XIa6PAkXk\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "282"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq5-fep-reversal",
+      "description": "PUT fep/v3/orders/{id} REVERSAL with transaction payload",
+      "method": "PUT",
+      "host": "fep",
+      "path": "/v3/orders/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "apiOperation": "REVERSAL",
+        "reason": "sdk-sandbox-probe",
+        "transaction": {
+          "amount": 10
+        }
+      },
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "This request is invalid",
+      "responseHeaders": {
+        "access-control-allow-origin": "*",
+        "content-length": "138",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:59 GMT",
+        "etag": "W/\"8a-4MNxUarOTJKR0iTBA/Qsj2CjlW8\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "The request is invalid"
+        },
+        "messages": {
+          "en": "This request is invalid",
+          "ar": "This request is invalid"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq5-api-reversal",
+      "description": "PUT api/v3/payment/reversal/{id}",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v3/payment/reversal/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "reason": "sdk-sandbox-probe"
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "145",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:59 GMT",
+        "etag": "W/\"91-g+jcXIrzloCZSCbxi0XIa6PAkXk\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE"
+      }
+    }
+  ]
+}

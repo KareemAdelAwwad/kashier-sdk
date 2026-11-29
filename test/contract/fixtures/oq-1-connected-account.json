@@ -1,0 +1,138 @@
+{
+  "id": "OQ-1",
+  "title": "connectedAccount wire format on Payment Sessions",
+  "question": "Whether POST /v3/payment/sessions expects connectedAccount as string MID or { merchantId } object.",
+  "mode": "test",
+  "generatedAt": "2026-11-29T18:15:54.219Z",
+  "hosts": ["api"],
+  "status": "verified",
+  "observedShape": "oq1-connected-account-string: HTTP 200; oq1-connected-account-object: HTTP 400 (\"connectedAccount\" must be a string)",
+  "cases": [
+    {
+      "id": "oq1-connected-account-string",
+      "description": "POST /v3/payment/sessions with connectedAccount as string MID (openapi.yaml)",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "order": "PROBE-SDK-1795976154219-OQ1A",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https://example.com/kashier/callback",
+        "type": "one-time",
+        "customer": {
+          "email": "probe@example.com",
+          "reference": "probe-cust-oq1a"
+        },
+        "connectedAccount": "MID-TEST-REDACTED"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "1058",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:47 GMT",
+        "etag": "W/\"422-PKCEtA8/C3m7bV5EdBzxR0g3UtI\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "299"
+      },
+      "responseBody": {
+        "merchantId": "MID-TEST-REDACTED",
+        "status": "CREATED",
+        "apiKey": "[REDACTED]",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "failureAttempts": 0,
+        "capturedAmount": 0,
+        "refundedAmount": 0,
+        "paymentParams": {
+          "amount": 10,
+          "originalAmount": 10,
+          "currency": "EGP",
+          "order": "PROBE-SDK-1795976154219-OQ1A",
+          "merchantRedirect": "https://example.com/kashier/callback",
+          "immediateRedirect": false,
+          "display": "en",
+          "hash": "[REDACTED]",
+          "storeName": "[REDACTED]",
+          "store": "[REDACTED]",
+          "type": "one-time",
+          "allowedMethods": "",
+          "connectedAccount": "MID-TEST-REDACTED",
+          "customer": {
+            "email": "probe@example.com",
+            "reference": "probe-cust-oq1a"
+          },
+          "disableDiscount": false
+        },
+        "history": [
+          {
+            "status": "CREATED",
+            "date": "2026-11-29T18:15:47.849Z"
+          }
+        ],
+        "apmTraceId": "09750989ad16d20f0321de127511c053",
+        "createdBySystem": false,
+        "_id": "6b0c6bd3845088f64f137c36",
+        "webhookNotifications": [],
+        "createdAt": "2026-11-29T18:15:47.850Z",
+        "updatedAt": "2026-11-29T18:15:47.850Z",
+        "__v": 0,
+        "sessionUrl": "https://payments.kashier.io/session/6b0c6bd3845088f64f137c36?mode=test"
+      }
+    },
+    {
+      "id": "oq1-connected-account-object",
+      "description": "POST /v3/payment/sessions with connectedAccount as { merchantId } object (connected-accounts.md)",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "requestBody": {
+        "amount": "10",
+        "currency": "EGP",
+        "order": "PROBE-SDK-1795976154219-OQ1B",
+        "merchantId": "MID-TEST-REDACTED",
+        "expireAt": "2026-11-29T18:45:54.219Z",
+        "merchantRedirect": "https://example.com/kashier/callback",
+        "type": "one-time",
+        "customer": {
+          "email": "probe@example.com",
+          "reference": "probe-cust-oq1b"
+        },
+        "connectedAccount": {
+          "merchantId": "MID-TEST-REDACTED"
+        }
+      },
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "\"connectedAccount\" must be a string",
+      "responseHeaders": {
+        "access-control-allow-credentials": "true",
+        "access-control-allow-headers": "authorization , refreshToken, authmerchantid, X-Requested-With,content-type",
+        "access-control-allow-methods": "GET, POST, OPTIONS, PUT, PATCH, DELETE",
+        "access-control-allow-origin": "*",
+        "content-length": "51",
+        "content-type": "application/json; charset=utf-8",
+        "date": "Sun, 29 Nov 2026 18:15:48 GMT",
+        "etag": "W/\"33-FNromfGKhll97QH5EPlTe9JuxQI\"",
+        "keep-alive": "timeout=120",
+        "strict-transport-security": "max-age=31536000; includeSubDomains",
+        "x-rate-limit": "300",
+        "x-rate-limit-remaining": "298"
+      },
+      "responseBody": {
+        "message": "\"connectedAccount\" must be a string"
+      }
+    }
+  ]
+}

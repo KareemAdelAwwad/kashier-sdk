@@ -34,7 +34,8 @@
     "lint:fix": "biome check --write .",
     "test": "vitest run",
     "test:runtime": "vitest run test/runtime",
-    "test:integration": "vitest run test/integration"
+    "test:integration": "vitest run test/integration",
+    "probe:sandbox": "bun run scripts/probe-sandbox.ts"
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "0.18.5",

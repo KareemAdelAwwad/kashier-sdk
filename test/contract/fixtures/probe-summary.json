@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.0.0",
+  "mode": "test",
+  "generatedAt": "2026-11-29T18:15:54.219Z",
+  "probes": {
+    "OQ-1": {
+      "status": "verified",
+      "hosts": ["api"],
+      "observedShape": "oq1-connected-account-string: HTTP 200; oq1-connected-account-object: HTTP 400 (\"connectedAccount\" must be a string)",
+      "fixtureFile": "oq-1-connected-account.json"
+    },
+    "OQ-2": {
+      "status": "verified",
+      "hosts": ["fep"],
+      "observedShape": "oq2-cards-customer-hash-only: HTTP 400 (There are no cards with this token.); oq2-cards-customer-secret-and-hash: HTTP 400 (There are no cards with this token.); oq2-cards-delete-hash-no-merchant-id: HTTP 404 (This merchant is not found on kashier, example 'MID-TEST-REDACTED'); oq2-cards-delete-hash-only-with-merchant-id: HTTP 200; oq2-cards-delete-secret-and-hash-with-merchant-id: HTTP 200",
+      "fixtureFile": "oq-2-cards-auth.json"
+    },
+    "OQ-3": {
+      "status": "verified",
+      "hosts": ["api"],
+      "observedShape": "oq3-session-no-customer-one-time-raw-redirect: HTTP 400 (\"customer\" is required); oq3-session-external-raw-redirect: HTTP 200; oq3-session-one-time-encoded-redirect: HTTP 400 (\"merchantRedirect\" must be a valid URL); oq3-session-recurring-with-order: HTTP 200; oq3-session-recurring-with-merchant-order-id: HTTP 200",
+      "fixtureFile": "oq-3-session-fields.json"
+    },
+    "OQ-4": {
+      "status": "account_gated",
+      "hosts": ["fep"],
+      "observedShape": "oq4-pay-with-token-contauth: HTTP 404 (Unsupported Card Brand); oq4-pay-with-token-recurring: HTTP 404 (Unsupported Card Brand); oq4-pay-with-token-plan-id: HTTP 404 (Unsupported Card Brand); oq4-pay-with-token-pland-id: HTTP 404 (Unsupported Card Brand)",
+      "fixtureFile": "oq-4-pay-with-token.json",
+      "resolutionStrategy": "Requires a vaulted sandbox card token from a completed 3DS checkout; confirm CONTAUTH vs RECURRING and planId vs plandId with Kashier support or use safe union typing in E05 per OKR-3."
+    },
+    "OQ-5": {
+      "status": "verified",
+      "hosts": ["api", "fep"],
+      "observedShape": "oq5-fep-refund: HTTP 404 (Order not found); oq5-api-refund: HTTP 404 (Order not found); oq5-fep-void: HTTP 404 (Order not found); oq5-api-void: HTTP 404 (Not Found); oq5-fep-capture-autovoid: HTTP 404 (Order not found); oq5-api-capture-autovoid: HTTP 404 (Order not found); oq5-fep-reversal: HTTP 400 (This request is invalid); oq5-api-reversal: HTTP 404 (Order not found)",
+      "fixtureFile": "oq-5-order-mutations.json"
+    }
+  }
+}

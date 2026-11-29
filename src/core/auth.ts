@@ -1,12 +1,152 @@
+import { create3dsResumeHash, createOrderHash, createTokenizationHash } from './crypto';
 import { KashierConfigError } from './errors';
-import type { KashierConfig, MerchantCredentials, ResolvedClientConfig } from './types';
+import type {
+  AuthMode,
+  HostRole,
+  KashierConfig,
+  KashierHashSpec,
+  KashierMode,
+  MerchantCredentials,
+  ResolvedClientConfig,
+  ResponseType,
+} from './types';
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const DEFAULT_MAX_RETRIES = 2;
 
+export const HOST_MATRIX: Readonly<Record<KashierMode, Readonly<Record<HostRole, string>>>> =
+  Object.freeze({
+    test: Object.freeze({
+      api: 'https://test-api.kashier.io',
+      fep: 'https://test-fep.kashier.io',
+    }),
+    live: Object.freeze({
+      api: 'https://api.kashier.io',
+      fep: 'https://fep.kashier.io',
+    }),
+  });
+
+const PROTECTED_HEADERS = ['authorization', 'api-key', 'kashier-hash'] as const;
+
 export interface ValidatedClientConfig {
   readonly credentials: Readonly<MerchantCredentials>;
   readonly clientConfig: Readonly<ResolvedClientConfig>;
+}
+
+export interface BuildRequestHeadersParams {
+  readonly credentials: Readonly<MerchantCredentials>;
+  readonly auth: AuthMode;
+  readonly hash?: KashierHashSpec | undefined;
+  readonly callerHeaders?: Record<string, string> | undefined;
+  readonly hasBody: boolean;
+  readonly responseType: ResponseType;
+}
+
+/**
+ * Resolves the Kashier API origin for a given operating mode and host role.
+ */
+export function resolveBaseUrl(mode: KashierMode, host: HostRole): string {
+  return HOST_MATRIX[mode][host];
+}
+
+async function computeDeclarativeHash(
+  hash: KashierHashSpec,
+  credentials: Readonly<MerchantCredentials>,
+): Promise<string> {
+  switch (hash.kind) {
+    case 'order':
+      return createOrderHash(
+        {
+          merchantId: credentials.merchantId,
+          orderReference: hash.orderReference,
+          amount: hash.amount,
+          currency: hash.currency,
+          customerReference: hash.customerReference,
+        },
+        credentials.paymentApiKey,
+      );
+    case '3ds':
+      return create3dsResumeHash(
+        {
+          merchantId: credentials.merchantId,
+          kashierOrderId: hash.kashierOrderId,
+        },
+        credentials.paymentApiKey,
+      );
+    case 'tokenization':
+      return createTokenizationHash(
+        {
+          merchantId: credentials.merchantId,
+          customerReference: hash.customerReference,
+        },
+        credentials.paymentApiKey,
+      );
+  }
+}
+
+/**
+ * Builds Web Standard `Headers` for an outgoing Kashier request.
+ * Applies caller headers, sets default `Accept` / `Content-Type`, strips caller-supplied
+ * protected auth headers case-insensitively, and writes SDK-managed auth headers last.
+ */
+export async function buildRequestHeaders(params: BuildRequestHeadersParams): Promise<Headers> {
+  const { credentials, auth, hash, callerHeaders, hasBody, responseType } = params;
+  const headers = new Headers();
+
+  if (callerHeaders !== undefined) {
+    for (const [key, value] of Object.entries(callerHeaders)) {
+      if (value !== undefined) {
+        headers.set(key, value);
+      }
+    }
+  }
+
+  for (const protectedHeader of PROTECTED_HEADERS) {
+    headers.delete(protectedHeader);
+  }
+
+  if (responseType === 'json' && !headers.has('accept')) {
+    headers.set('Accept', 'application/json');
+  }
+
+  if (hasBody && !headers.has('content-type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+
+  switch (auth) {
+    case 'secretKey':
+      headers.set('Authorization', credentials.secretKey);
+      break;
+    case 'secretAndApiKey':
+      headers.set('Authorization', credentials.secretKey);
+      headers.set('api-key', credentials.paymentApiKey);
+      break;
+    case 'kashierHash': {
+      if (hash === undefined) {
+        throw new KashierConfigError(
+          "Missing hash specification: 'hash' is required when auth mode is 'kashierHash'.",
+        );
+      }
+      const computedHash = await computeDeclarativeHash(hash, credentials);
+      headers.set('Kashier-Hash', computedHash);
+      break;
+    }
+    case 'secretAndHash': {
+      if (hash === undefined) {
+        throw new KashierConfigError(
+          "Missing hash specification: 'hash' is required when auth mode is 'secretAndHash'.",
+        );
+      }
+      const computedHash = await computeDeclarativeHash(hash, credentials);
+      headers.set('Authorization', credentials.secretKey);
+      headers.set('Kashier-Hash', computedHash);
+      break;
+    }
+    case 'none':
+      break;
+  }
+
+  return headers;
 }
 
 function requireTrimmedString(value: unknown, fieldName: string): string {

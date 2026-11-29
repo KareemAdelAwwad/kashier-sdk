@@ -10,6 +10,7 @@
       "src/**",
       "test/**",
       "vitest.config.ts",
+      "tsdown.config.ts",
       "package.json",
       "tsconfig.json",
       "tsconfig.build.json",

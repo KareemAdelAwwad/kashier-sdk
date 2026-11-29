@@ -16,6 +16,51 @@ export type HostRole = 'api' | 'fep';
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /**
+ * Internal authentication strategy declared per Kashier API operation.
+ */
+export type AuthMode = 'secretKey' | 'secretAndApiKey' | 'kashierHash' | 'secretAndHash' | 'none';
+
+/**
+ * Internal response parsing mode for `HttpClient.request()`.
+ */
+export type ResponseType = 'json' | 'text';
+
+/**
+ * Declarative specification for computing a request-time `Kashier-Hash` header.
+ */
+export type KashierHashSpec =
+  | {
+      readonly kind: 'order';
+      readonly orderReference: string;
+      readonly amount: string;
+      readonly currency: string;
+      readonly customerReference?: string | undefined;
+    }
+  | {
+      readonly kind: '3ds';
+      readonly kashierOrderId: string;
+    }
+  | {
+      readonly kind: 'tokenization';
+      readonly customerReference: string;
+    };
+
+/**
+ * Internal request specification passed to `HttpClient.request<T>()`.
+ */
+export interface RequestSpec {
+  readonly method: HttpMethod;
+  readonly host: HostRole;
+  readonly path: string;
+  readonly auth: AuthMode;
+  readonly hash?: KashierHashSpec | undefined;
+  readonly query?: Record<string, string | number | boolean | undefined> | undefined;
+  readonly body?: unknown;
+  readonly responseType?: ResponseType | undefined;
+  readonly options?: RequestOptions | undefined;
+}
+
+/**
  * Internal validated, trimmed credentials held privately inside a `Kashier` instance.
  */
 export interface MerchantCredentials {

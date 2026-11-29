@@ -1,5 +1,6 @@
 import { validateConfig } from './core/auth';
 import { create3dsResumeHash, createOrderHash, createTokenizationHash } from './core/crypto';
+import { HttpClient } from './core/http';
 import type {
   KashierBoundCrypto,
   KashierConfig,
@@ -14,8 +15,8 @@ import type {
  */
 export class Kashier {
   readonly #credentials: Readonly<MerchantCredentials>;
-  // Stored for Story 1.2 HttpClient wiring without exposing transport config publicly.
   readonly #config: Readonly<ResolvedClientConfig>;
+  readonly #http: HttpClient;
 
   readonly mode: KashierMode;
   readonly merchantId: string;
@@ -25,6 +26,7 @@ export class Kashier {
     const { credentials, clientConfig } = validateConfig(config);
     this.#credentials = credentials;
     this.#config = clientConfig;
+    this.#http = new HttpClient(this.#credentials, this.#config);
 
     this.mode = credentials.mode;
     this.merchantId = credentials.merchantId;
@@ -64,7 +66,7 @@ export class Kashier {
         ),
     });
 
-    // Reference #config to keep the Story 1.2 private seam intact under unused-member checks.
-    void this.#config;
+    // Retain private #http seam for E02–E06 resource injection without exposing it publicly.
+    void this.#http;
   }
 }

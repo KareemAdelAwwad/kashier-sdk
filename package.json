@@ -3,6 +3,21 @@
   "version": "0.0.0",
   "type": "module",
   "sideEffects": false,
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
   "files": [
     "dist"
   ],
@@ -10,16 +25,25 @@
     "node": ">=20"
   },
   "scripts": {
+    "build": "tsdown",
+    "audit:dist": "node -e \"const fs=require('fs'),p=require('path');const req=['index.mjs','index.cjs','index.d.mts','index.d.cts'];for(const f of req){if(!fs.existsSync(p.join('dist',f))){console.error('Missing dist/'+f);process.exit(1);}}const pkg=JSON.parse(fs.readFileSync('package.json','utf8'));if(pkg.dependencies&&Object.keys(pkg.dependencies).length>0){console.error('Runtime dependencies must be empty');process.exit(1);}const walk=(dir)=>{for(const e of fs.readdirSync(dir,{withFileTypes:true})){const full=p.join(dir,e.name);if(e.isDirectory()){walk(full);continue;}if(!e.isFile())continue;const txt=fs.readFileSync(full,'utf8');if(/\\.(mjs|cjs)$/.test(e.name)&&/['\\\"]node:[a-z]/.test(txt)){console.error('Forbidden node: import in '+full);process.exit(1);}if(/\\.d\\.(mts|cts)$/.test(e.name)){const stripped=txt.replace(/\\/\\*[\\s\\S]*?\\*\\//g,'').replace(/\\/\\/[^\\n]*/g,'');if(/\\bany\\b/.test(stripped)){console.error('Forbidden any type in '+full);process.exit(1);}}}};walk('dist');console.log('dist audit passed: 0 node:* imports, 0 exported any, 0 runtime deps');\"",
+    "verify:pack": "attw --pack . && publint",
     "typecheck:build": "tsc -p tsconfig.build.json --noEmit",
     "typecheck": "tsc --noEmit",
     "lint": "biome check .",
     "lint:fix": "biome check --write .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:runtime": "vitest run test/runtime",
+    "test:integration": "vitest run test/integration"
   },
   "devDependencies": {
+    "@arethetypeswrong/cli": "0.18.5",
     "@biomejs/biome": "2.6.9",
     "@types/bun": "latest",
     "@types/node": "26.6.11",
+    "miniflare": "4.20260730.0",
+    "publint": "0.3.25",
+    "tsdown": "0.23.7",
     "typescript": "7.0.2",
     "vitest": "5.1.2"
   }

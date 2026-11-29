@@ -15,5 +15,5 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true
   },
-  "include": ["src", "test", "scripts", "vitest.config.ts", "tsdown.config.ts"]
+  "include": ["src", "test", "scripts", "vitest.config.ts"]
 }

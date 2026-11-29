@@ -11,7 +11,7 @@
       "test/**",
       "scripts/**",
       "vitest.config.ts",
-      "tsdown.config.ts",
+      "tsdown.config.mjs",
       "package.json",
       "tsconfig.json",
       "tsconfig.build.json",

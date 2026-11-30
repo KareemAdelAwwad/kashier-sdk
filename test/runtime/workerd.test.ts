@@ -5,14 +5,20 @@ import { Miniflare } from 'miniflare';
 import { build } from 'tsdown';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-const DIST_ESM_PATH = resolve('dist/index.mjs');
+const DIST_DIR = resolve('dist');
 
 describe('Cloudflare Workers (workerd) runtime smoke suite', () => {
   let mf: Miniflare;
   let tempDir: string;
 
   beforeAll(async () => {
-    const distCode = readFileSync(DIST_ESM_PATH, 'utf8');
+    const distModules = readdirSync(DIST_DIR)
+      .filter((file) => file.endsWith('.mjs'))
+      .map((file) => ({
+        type: 'ESModule' as const,
+        path: file,
+        contents: readFileSync(join(DIST_DIR, file), 'utf8'),
+      }));
 
     // Bundle internal HttpClient + validateConfig for workerd end-to-end fetch/Headers/AbortSignal verification
     tempDir = mkdtempSync(join(tmpdir(), 'kashier-workerd-'));
@@ -38,7 +44,7 @@ describe('Cloudflare Workers (workerd) runtime smoke suite', () => {
       .filter((file) => file.endsWith('.mjs'))
       .map((file) => ({
         type: 'ESModule' as const,
-        path: file,
+        path: `internal/${file}`,
         contents: readFileSync(join(tempDir, file), 'utf8'),
       }));
 
@@ -57,9 +63,10 @@ import {
   KashierConfigError,
   KashierApiError,
   KashierSignatureError,
-} from './kashier-sdk.mjs';
-import { HttpClient } from './http-bundle.mjs';
-import { validateConfig } from './auth-bundle.mjs';
+} from './index.mjs';
+import * as webhooksSubpath from './webhooks.mjs';
+import { HttpClient } from './internal/http-bundle.mjs';
+import { validateConfig } from './internal/auth-bundle.mjs';
 
 export default {
   async fetch(request) {
@@ -514,6 +521,155 @@ export default {
       });
     }
 
+    if (url.pathname === '/smoke-webhooks') {
+      const {
+        verifyPaymentWebhook,
+        parsePaymentWebhook,
+        verifyPayoutWebhook,
+        parsePayoutWebhook,
+        verifyWebhook,
+        parseWebhook,
+        getPayoutFinalityStatus,
+        isPayoutFinal,
+        KashierSignatureError: SubpathSignatureError,
+        KashierConfigError: SubpathConfigError,
+      } = webhooksSubpath;
+
+      const officialPaymentPayload = {
+        event: 'pay',
+        data: {
+          amount: 1,
+          channel: 'online | e-commerce',
+          currency: 'EGP',
+          kashierOrderId: '9ad06b17-755b-4e21-9774-aff3e2726ac9',
+          merchantOrderId: '1653481557813',
+          method: 'card',
+          orderReference: 'TEST-ORD-38855',
+          status: 'SUCCESS',
+          transactionId: 'TX-249893963',
+          transactionResponseCode: '00',
+          signatureKeys: [
+            'transactionId',
+            'amount',
+            'currency',
+            'status',
+            'merchantOrderId',
+            'kashierOrderId',
+            'orderReference',
+            'method',
+            'channel',
+            'transactionResponseCode',
+          ],
+          hash: 'ignored_body_hash',
+        },
+      };
+      const officialRaw = JSON.stringify(officialPaymentPayload);
+      const officialBytes = new TextEncoder().encode(officialRaw);
+      const officialSig = '9610477b2255b2a8ef84fd89adfaa5f1305ff9c20324205851890f1ea03109f4';
+
+      const paymentStringOk = await verifyPaymentWebhook(
+        { rawBody: officialRaw, signature: officialSig },
+        '11111',
+      );
+      const paymentParsed = await parsePaymentWebhook(
+        { rawBody: officialBytes, signature: officialSig },
+        ' 11111 ',
+      );
+
+      const transferKey = 'workerd_transfer_secret_888';
+      const payoutPayload = {
+        merchantTransferId: 'TR-WRK-1 | instant!',
+        method: 'wallet',
+        amount: 75,
+        merchantId: 'MID-TEST-REDACTED',
+        status: 'TRANSFERRED',
+        openForReturn: false,
+        signatureKeys: ['merchantTransferId', 'method', 'amount', 'merchantId', 'status'],
+      };
+      const payoutRaw = JSON.stringify(payoutPayload);
+      const payoutCanonical = payoutPayload.signatureKeys
+        .map((k) => k + '=' + String(payoutPayload[k]))
+        .join('&');
+      const payoutSig = await hmacSha256Hex(transferKey, payoutCanonical);
+
+      const payoutOk = await verifyPayoutWebhook(
+        { rawBody: payoutRaw, signature: payoutSig },
+        transferKey,
+      );
+      const payoutParsed = await parsePayoutWebhook(
+        { rawBody: new TextEncoder().encode(payoutRaw), signature: payoutSig },
+        transferKey,
+      );
+
+      const unifiedPayment = await parseWebhook(
+        { rawBody: officialRaw, signature: officialSig },
+        { paymentApiKey: '11111', transferApiKey: transferKey },
+      );
+      const unifiedPayout = await parseWebhook(
+        { rawBody: payoutRaw, signature: payoutSig },
+        { paymentApiKey: '11111', transferApiKey: transferKey },
+      );
+      const unifiedVerifyFalse = await verifyWebhook(
+        { rawBody: '{"unknown":true}', signature: 'a'.repeat(64) },
+        { paymentApiKey: '11111', transferApiKey: transferKey },
+      );
+
+      const finalityFinal = getPayoutFinalityStatus(payoutParsed);
+      const finalityReturnable = getPayoutFinalityStatus({
+        status: 'TRANSFERRED',
+        openForReturn: true,
+      });
+      const finalityOmitted = getPayoutFinalityStatus({ status: 'TRANSFERRED' });
+      const finalityFailed = isPayoutFinal({ status: 'FAILED' });
+
+      const wrongSig = 'c'.repeat(64);
+      let mismatchCode = '';
+      let secretLeaked = true;
+      try {
+        await parsePayoutWebhook({ rawBody: payoutRaw, signature: wrongSig }, transferKey);
+      } catch (err) {
+        if (err instanceof SubpathSignatureError) {
+          mismatchCode = err.code ?? '';
+          const serialized = JSON.stringify(err.toJSON());
+          secretLeaked =
+            err.message.includes(transferKey) ||
+            err.message.includes(wrongSig) ||
+            serialized.includes(transferKey) ||
+            serialized.includes(wrongSig);
+        }
+      }
+
+      let configErrOk = false;
+      try {
+        await parsePaymentWebhook({ rawBody: officialRaw, signature: officialSig }, '   ');
+      } catch (err) {
+        configErrOk = err instanceof SubpathConfigError;
+      }
+
+      return Response.json({
+        subpathExportCount: Object.keys(webhooksSubpath).length,
+        subpathHasKashier: 'Kashier' in webhooksSubpath,
+        subpathHasHttpClient: 'HttpClient' in webhooksSubpath,
+        paymentStringOk,
+        paymentEvent: paymentParsed.event,
+        paymentChannel: paymentParsed.data.channel,
+        payoutOk,
+        payoutStatus: payoutParsed.status,
+        unifiedPaymentKind: unifiedPayment.kind,
+        unifiedPayoutKind: unifiedPayout.kind,
+        unifiedVerifyFalse,
+        finalityFinalOutcome: finalityFinal.outcome,
+        finalityFinalBool: isPayoutFinal(payoutParsed),
+        finalityReturnableOutcome: finalityReturnable.outcome,
+        finalityReturnableBool: isPayoutFinal({ status: 'TRANSFERRED', openForReturn: true }),
+        finalityOmittedOutcome: finalityOmitted.outcome,
+        finalityFailed,
+        mismatchCode,
+        secretLeaked,
+        configErrOk,
+      });
+    }
+
     return new Response('Not Found', { status: 404 });
   },
 };
@@ -522,8 +678,8 @@ export default {
     mf = new Miniflare({
       compatibilityDate: '2025-01-01',
       modules: [
-        { type: 'ESModule', path: 'index.mjs', contents: workerScript },
-        { type: 'ESModule', path: 'kashier-sdk.mjs', contents: distCode },
+        { type: 'ESModule', path: 'worker.mjs', contents: workerScript },
+        ...distModules,
         ...coreModules,
       ],
     });
@@ -759,5 +915,54 @@ export default {
         },
       },
     ]);
+  });
+
+  it('executes compiled dist/webhooks.mjs standalone subpath inside workerd (payment vector, payout, unified dispatch, finality, redaction)', async () => {
+    const res = await mf.dispatchFetch('http://localhost/smoke-webhooks');
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as {
+      subpathExportCount: number;
+      subpathHasKashier: boolean;
+      subpathHasHttpClient: boolean;
+      paymentStringOk: boolean;
+      paymentEvent: string;
+      paymentChannel: string;
+      payoutOk: boolean;
+      payoutStatus: string;
+      unifiedPaymentKind: string;
+      unifiedPayoutKind: string;
+      unifiedVerifyFalse: boolean;
+      finalityFinalOutcome: string;
+      finalityFinalBool: boolean;
+      finalityReturnableOutcome: string;
+      finalityReturnableBool: boolean;
+      finalityOmittedOutcome: string;
+      finalityFailed: boolean;
+      mismatchCode: string;
+      secretLeaked: boolean;
+      configErrOk: boolean;
+    };
+
+    expect(data.subpathExportCount).toBe(15);
+    expect(data.subpathHasKashier).toBe(false);
+    expect(data.subpathHasHttpClient).toBe(false);
+    expect(data.paymentStringOk).toBe(true);
+    expect(data.paymentEvent).toBe('pay');
+    expect(data.paymentChannel).toBe('online | e-commerce');
+    expect(data.payoutOk).toBe(true);
+    expect(data.payoutStatus).toBe('TRANSFERRED');
+    expect(data.unifiedPaymentKind).toBe('payment');
+    expect(data.unifiedPayoutKind).toBe('payout');
+    expect(data.unifiedVerifyFalse).toBe(false);
+    expect(data.finalityFinalOutcome).toBe('final_transferred');
+    expect(data.finalityFinalBool).toBe(true);
+    expect(data.finalityReturnableOutcome).toBe('returnable_transferred');
+    expect(data.finalityReturnableBool).toBe(false);
+    expect(data.finalityOmittedOutcome).toBe('returnable_transferred');
+    expect(data.finalityFailed).toBe(true);
+    expect(data.mismatchCode).toBe('SIGNATURE_MISMATCH');
+    expect(data.secretLeaked).toBe(false);
+    expect(data.configErrOk).toBe(true);
   });
 });

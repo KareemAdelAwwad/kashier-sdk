@@ -488,6 +488,7 @@ describe('Kashier client instantiation and isolation', () => {
 
   it('exports the exact contract.yaml public value surface with no default singleton', () => {
     const expectedExports = [
+      'DEFAULT_REQUIRED_PAYMENT_SIGNED_FIELDS',
       'KASHIER_CHECKOUT_ORIGIN',
       'Kashier',
       'KashierApiError',
@@ -503,25 +504,36 @@ describe('Kashier client instantiation and isolation', () => {
       'KashierTimeoutError',
       'KashierValidationError',
       'ORDER_MUTATION_OPERATIONS',
+      'PAYMENT_WEBHOOK_EVENTS',
+      'PAYOUT_WEBHOOK_STATUSES',
       'RECONCILED_ORDER_STATUSES',
       'RECONCILED_TRANSACTION_STATUSES',
       'RECONCILIATION_STATUSES',
       'REDIRECT_SIGNATURE_FIELDS',
       'SESSION_STATUSES',
+      'WEBHOOK_SUBSCRIBABLE_EVENTS',
       'create3dsResumeHash',
       'createOrderHash',
       'createTokenizationHash',
+      'getPayoutFinalityStatus',
       'getReconciliationStatus',
       'hmacSha256Hex',
       'isKashierIframeMessage',
       'isNotApplicableSentinel',
+      'isPayoutFinal',
       'isSafeToRetry',
       'normalizeSentinel',
+      'parsePaymentWebhook',
+      'parsePayoutWebhook',
       'parseRedirectParams',
+      'parseWebhook',
       'verifyHmacSha256Hex',
+      'verifyPaymentWebhook',
+      'verifyPayoutWebhook',
       'verifyRedirectSignature',
+      'verifyWebhook',
     ];
-    expect(expectedExports).toHaveLength(32);
+    expect(expectedExports).toHaveLength(44);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);

@@ -1,0 +1,402 @@
+{
+  "id": "OQ-E03",
+  "title": "Orders & Transactions v2/v3 live wire envelopes and OQ-E03-4 reversal body verification",
+  "question": "What exact wire envelopes do GET /v3/payment/orders, GET /v2/aggregator/transactions[/{id}], GET /v3/payment/export, and PUT api/v3/payment/reversal/{orderId} (with apiOperation: 'REVERSAL') return on test-api.kashier.io?",
+  "mode": "test",
+  "generatedAt": "2026-11-30T11:50:15.000Z",
+  "hosts": ["api"],
+  "status": "verified",
+  "observedShape": "OQ-E03-1: HTTP 200 { status, message, data[], pagination: { total, page, limit, pages } } with empty data: []; OQ-E03-2: HTTP 200 { body[], pagination: { total, page, limit, pages, lastPage }, message } (default limit 25, numeric amount/totalCapturedAmount/totalRefundedAmount, string totalAuthorizedAmount), single { body, message } unwrap, and 404 { error, message }; OQ-E03-3: HTTP 200 { messages: { en, ar } } async email ack with omitted or supplied query params; OQ-E03-4: PUT api/v3/payment/reversal/{orderId} accepts { apiOperation: 'REVERSAL', reason } and reaches order lookup (HTTP 404 Order not found).",
+  "cases": [
+    {
+      "id": "oq-e03-1-search-empty",
+      "description": "GET /v3/payment/orders with non-matching search term confirming data: [] and pagination keys",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/orders",
+      "auth": "secretKey",
+      "requestQuery": {
+        "search": "SDK-NONEXISTENT-ORDER-000000000000"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "status": "SUCCESS",
+        "message": "Orders retrieved successfully",
+        "data": [],
+        "pagination": {
+          "total": 0,
+          "page": 1,
+          "limit": 20,
+          "pages": 0
+        }
+      }
+    },
+    {
+      "id": "oq-e03-1-search-paginated",
+      "description": "GET /v3/payment/orders?search=1&page=1&limit=2 (sample capped to 1 sanitized order showing 3DS pre-steps and single-i reconcilation)",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/orders",
+      "auth": "secretKey",
+      "requestQuery": {
+        "search": "1",
+        "page": 1,
+        "limit": 2
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "status": "SUCCESS",
+        "message": "Orders retrieved successfully",
+        "data": [
+          {
+            "_id": "6a6e3f4d005262f64c6f0f3c",
+            "merchantId": "MID-TEST-REDACTED",
+            "sessionId": "6a6e3f4a005262f64c6f0f2a",
+            "orderReference": "TEST-ORD-193503534",
+            "orderId": "REDACTED-ORDER-ID-1",
+            "merchantOrderId": "REDACTED-MERCHANT-ORDER-1",
+            "totalCapturedAmount": 700,
+            "totalRefundedAmount": 0,
+            "totalAuthorizedAmount": 700,
+            "order": {
+              "amount": 700,
+              "currency": "EGP",
+              "originalAmount": 700,
+              "callbackURL": "https://example.com/billing?status=success"
+            },
+            "date": "2026-08-01T18:47:41.935Z",
+            "lastModifiedDate": "2026-08-01T18:47:55.714Z",
+            "status": "CAPTURED",
+            "method": "card",
+            "paymentChannel": "online | e-commerce",
+            "paymentAgreement": "regular",
+            "authorizationAmount": "700",
+            "originalAmount": "700",
+            "apiOperation": "PAY",
+            "transactions": [
+              {
+                "operation": "3dsecure_verify",
+                "status": "SUCCESS",
+                "transactionId": "TX-43614842130",
+                "transactionResponseCode": "AUTHENTICATION_IN_PROGRESS",
+                "reconcilation": "NA",
+                "merchantWebhookReconciliation": "NA"
+              },
+              {
+                "operation": "authenticate_payer",
+                "status": "PENDING",
+                "transactionId": "TX-43614842131",
+                "transactionResponseCode": "PENDING",
+                "reconcilation": "NA",
+                "merchantWebhookReconciliation": "NA"
+              },
+              {
+                "operation": "3dsecure_process_acs_result",
+                "status": "SUCCESS",
+                "transactionId": "TX-43614842132",
+                "transactionResponseCode": "APPROVED",
+                "reconcilation": "NA",
+                "merchantWebhookReconciliation": "NA"
+              },
+              {
+                "operation": "pay",
+                "status": "SUCCESS",
+                "transactionId": "TX-43614842133",
+                "transactionResponseCode": "00",
+                "transactionResponseMessage": {
+                  "en": "Approved",
+                  "ar": "تمت الموافقة"
+                },
+                "reconcilation": "Pending",
+                "merchantWebhookReconciliation": "NA",
+                "settlementDate": "2026-08-01T18:47:55.703Z"
+              }
+            ]
+          }
+        ],
+        "pagination": {
+          "total": 35,
+          "page": 1,
+          "limit": 2,
+          "pages": 18
+        }
+      }
+    },
+    {
+      "id": "oq-e03-2-list-transactions-no-query",
+      "description": "GET /v2/aggregator/transactions with omitted query params confirming top-level pagination (default limit 25, lastPage) and numeric/string amount fields",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/aggregator/transactions",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "body": [
+          {
+            "_id": "6a6e3f4d005262f64c6f0f3d",
+            "id": "TX-43614842133",
+            "transactionId": "TX-43614842133",
+            "merchantId": "MID-TEST-REDACTED",
+            "storeName": "[REDACTED]",
+            "orderReference": "TEST-ORD-193503534",
+            "merchantOrderId": "REDACTED-MERCHANT-ORDER-1",
+            "amount": 700,
+            "totalCapturedAmount": 700,
+            "totalRefundedAmount": 0,
+            "totalAuthorizedAmount": "700",
+            "currency": "EGP",
+            "method": "card",
+            "channel": "online | e-commerce",
+            "type": "payment",
+            "status": "Approved",
+            "lastStatus": "CAPTURED",
+            "paymentAgreement": "regular",
+            "sourceOfFunds": {
+              "cardInfo": {
+                "maskedCard": "450875******1019",
+                "cardBrand": "Visa",
+                "cardHolderName": "Sample Cardholder"
+              }
+            },
+            "isVoided": false,
+            "isCancelled": false,
+            "date": "2026-08-01T18:47:54.152Z",
+            "settlementDate": "2026-08-01T18:47:55.703Z",
+            "bankValueDate": "2026-08-02T07:00:00.000Z",
+            "bankSettlementDate": "2026-08-01T18:47:55.703Z",
+            "issuerAuthorizationCode": "219687",
+            "transactionResponseCode": "00",
+            "transactionResponseMessage": {
+              "en": "Approved",
+              "ar": "تمت الموافقة"
+            }
+          }
+        ],
+        "pagination": {
+          "total": 33,
+          "page": 1,
+          "limit": 25,
+          "pages": 2,
+          "lastPage": 2
+        },
+        "message": "The payment transactions has been retreived successfully"
+      }
+    },
+    {
+      "id": "oq-e03-2-list-transactions-paginated",
+      "description": "GET /v2/aggregator/transactions?limit=2&page=1 confirming limit/page enforcement",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/aggregator/transactions",
+      "auth": "secretKey",
+      "requestQuery": {
+        "limit": 2,
+        "page": 1
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "body": [
+          {
+            "_id": "6a6e3f4d005262f64c6f0f3d",
+            "id": "TX-43614842133",
+            "transactionId": "TX-43614842133",
+            "merchantId": "MID-TEST-REDACTED",
+            "storeName": "[REDACTED]",
+            "orderReference": "TEST-ORD-193503534",
+            "merchantOrderId": "REDACTED-MERCHANT-ORDER-1",
+            "amount": 700,
+            "totalCapturedAmount": 700,
+            "totalRefundedAmount": 0,
+            "totalAuthorizedAmount": "700",
+            "currency": "EGP",
+            "method": "card",
+            "channel": "online | e-commerce",
+            "type": "payment",
+            "status": "Approved",
+            "lastStatus": "CAPTURED"
+          }
+        ],
+        "pagination": {
+          "total": 33,
+          "page": 1,
+          "limit": 2,
+          "pages": 17,
+          "lastPage": 17
+        },
+        "message": "The payment transactions has been retreived successfully"
+      }
+    },
+    {
+      "id": "oq-e03-2-get-transaction-live",
+      "description": "GET /v2/aggregator/transactions/{id} confirming { body, message } transport wrapper for SDK unwrapping",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/aggregator/transactions/TX-43614842133",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "body": {
+          "transactionId": "TX-43614842133",
+          "method": "card",
+          "amount": 700,
+          "currency": "EGP",
+          "paymentChannel": "online | e-commerce",
+          "status": "SUCCESS",
+          "paymentStatus": "SUCCESS",
+          "date": "2026-08-01T18:47:54.152Z",
+          "trxType": "payment",
+          "merchantOrderId": "REDACTED-MERCHANT-ORDER-1",
+          "transactionResponseCode": "00",
+          "transactionResponseMessage": {
+            "en": "Approved",
+            "ar": "تمت الموافقة"
+          },
+          "isReversed": false,
+          "isVoided": false,
+          "order": {
+            "orderReference": "TEST-ORD-193503534",
+            "feeTrxAmount": "0.00",
+            "feeVatAmount": "0.00",
+            "orderId": "REDACTED-ORDER-ID-1"
+          },
+          "sourceOfFunds": {
+            "maskedCard": "450875******1019",
+            "cardBrand": "Visa",
+            "cardHolderName": "Sample Cardholder",
+            "expiryYear": "27",
+            "expiryMonth": "06",
+            "storedOnFile": "NOT_STORED",
+            "save": false
+          },
+          "customer": {
+            "email": "sample-customer@example.com",
+            "reference": "sample-cust-1"
+          },
+          "transactions": [
+            {
+              "labels": [],
+              "status": "SUCCESS",
+              "amount": 700,
+              "currency": "EGP",
+              "operation": "pay",
+              "transactionId": "TX-43614842133",
+              "date": "2026-08-01T18:47:54.152Z"
+            }
+          ]
+        },
+        "message": "The payment transaction has been retreived successfully"
+      }
+    },
+    {
+      "id": "oq-e03-2-get-transaction-not-found",
+      "description": "GET /v2/aggregator/transactions/{nonexistentId} confirming 404 { error, message } envelope",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/aggregator/transactions/SDK-NONEXISTENT-TX-000000000",
+      "auth": "secretKey",
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order SDK-NONEXISTENT-TX-000000000 was not found",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "error": "not found",
+        "message": "Order SDK-NONEXISTENT-TX-000000000 was not found"
+      }
+    },
+    {
+      "id": "oq-e03-3-export-no-query",
+      "description": "GET /v3/payment/export with omitted query params confirming HTTP 200 JSON async email acknowledgement in test mode",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/export",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "messages": {
+          "en": "We're processing your request. Expect to receive an email in just a few minutes",
+          "ar": "جاري معالجة طلبك. توقع استلام بريد إلكتروني في غضون دقائق قليلة"
+        }
+      }
+    },
+    {
+      "id": "oq-e03-3-export-filtered",
+      "description": "GET /v3/payment/export with status, startDate, and endDate query params confirming HTTP 200 JSON async email acknowledgement in test mode",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/export",
+      "auth": "secretKey",
+      "requestQuery": {
+        "status": "CAPTURED",
+        "startDate": "2026-11-01",
+        "endDate": "2026-11-30"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "messages": {
+          "en": "We're processing your request. Expect to receive an email in just a few minutes",
+          "ar": "جاري معالجة طلبك. توقع استلام بريد إلكتروني في غضون دقائق قليلة"
+        }
+      }
+    },
+    {
+      "id": "oq-e03-4-reverse-with-api-operation",
+      "description": "PUT api/v3/payment/reversal/{orderId} with { apiOperation: 'REVERSAL', reason } confirming order lookup 404 (not 400)",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v3/payment/reversal/PROBE-SDK-NONEXISTENT-ORDER-0000",
+      "auth": "secretKey",
+      "requestBody": {
+        "apiOperation": "REVERSAL",
+        "reason": "sdk-sandbox-probe"
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Order not found",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "resource not found"
+        },
+        "messages": {
+          "en": "Order not found",
+          "ar": "لم يتم العثور على الطلب"
+        },
+        "status": "FAILURE"
+      }
+    }
+  ]
+}

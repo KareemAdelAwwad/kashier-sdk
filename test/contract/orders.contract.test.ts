@@ -474,3 +474,239 @@ describe('Orders OQ-5 lifecycle mutation contract replay (AD-21 / OKR-3)', () =>
     }
   });
 });
+
+interface OqE03FixtureCase {
+  id: string;
+  method: string;
+  host: 'api' | 'fep';
+  path: string;
+  auth: string;
+  requestQuery?: Record<string, string | number>;
+  requestBody?: Record<string, unknown>;
+  httpStatus: number;
+  outcome: string;
+  errorClass?: string;
+  errorMessage?: string;
+  responseHeaders: Record<string, string>;
+  responseBody: unknown;
+}
+
+interface OqE03FixtureFile {
+  id: string;
+  mode: string;
+  status: string;
+  cases: OqE03FixtureCase[];
+}
+
+describe('Orders OQ-E03-1..OQ-E03-4 live wire fixture replay (AD-5 / OKR-3)', () => {
+  const fixturePath = resolve('test/contract/fixtures/oq-e03-orders-wire-contracts.json');
+  const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as OqE03FixtureFile;
+
+  function findCase(id: string): OqE03FixtureCase {
+    const found = fixture.cases.find((c) => c.id === id);
+    if (!found) {
+      throw new Error(`Missing OQ-E03 fixture case: ${id}`);
+    }
+    return found;
+  }
+
+  it('replays OQ-E03-1 search empty-match and paginated live wire fixtures with raw fidelity', async () => {
+    const emptyCase = findCase('oq-e03-1-search-empty');
+    const pagedCase = findCase('oq-e03-1-search-paginated');
+    const urls: string[] = [];
+
+    const client = new Kashier({
+      merchantId: 'MID-OQ-E03-CONTRACT',
+      secretKey: 'ksk_test_oq_e03_search_secret',
+      paymentApiKey: 'oq-e03-pay-key',
+      mode: 'test',
+      fetch: (async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        urls.push(url);
+        const target = url.includes('SDK-NONEXISTENT-ORDER') ? emptyCase : pagedCase;
+        return new Response(JSON.stringify(target.responseBody), {
+          status: target.httpStatus,
+          headers: target.responseHeaders,
+        });
+      }) as typeof globalThis.fetch,
+    });
+
+    const emptyResult = await client.orders.search({
+      search: 'SDK-NONEXISTENT-ORDER-000000000000',
+    });
+    expect(emptyResult).toEqual(emptyCase.responseBody);
+    expect(emptyResult.data).toEqual([]);
+    expect(emptyResult.pagination).toEqual({ total: 0, page: 1, limit: 20, pages: 0 });
+
+    const pagedResult = await client.orders.search({ search: '1', page: 1, limit: 2 });
+    expect(pagedResult).toEqual(pagedCase.responseBody);
+    const liveOrder = pagedResult.data[0];
+    expect(liveOrder).toBeDefined();
+    if (!liveOrder) {
+      throw new Error('Expected live order in paginated OQ-E03-1 fixture');
+    }
+    expect(liveOrder.status).toBe('CAPTURED');
+    expect(liveOrder.transactions[0]?.reconcilation).toBe('NA');
+    expect(liveOrder.transactions[0]?.merchantWebhookReconciliation).toBe('NA');
+    expect(getReconciliationStatus(liveOrder)).toMatchObject({
+      outcome: 'confirmed_paid',
+      safeToRetry: false,
+      isPaid: true,
+      isTerminal: true,
+    });
+    expect(isSafeToRetry(liveOrder)).toBe(false);
+
+    expect(urls).toEqual([
+      'https://test-api.kashier.io/v3/payment/orders?search=SDK-NONEXISTENT-ORDER-000000000000',
+      'https://test-api.kashier.io/v3/payment/orders?search=1&page=1&limit=2',
+    ]);
+  });
+
+  it('replays OQ-E03-2 listTransactions, getTransaction unwrap, and 404 normalization with zero secret leakage', async () => {
+    const noQueryCase = findCase('oq-e03-2-list-transactions-no-query');
+    const pagedCase = findCase('oq-e03-2-list-transactions-paginated');
+    const liveDetailCase = findCase('oq-e03-2-get-transaction-live');
+    const notFoundCase = findCase('oq-e03-2-get-transaction-not-found');
+    const secret = 'ksk_test_oq_e03_tx_secret';
+
+    const client = new Kashier({
+      merchantId: 'MID-OQ-E03-CONTRACT',
+      secretKey: secret,
+      paymentApiKey: 'oq-e03-pay-key',
+      mode: 'test',
+      maxRetries: 0,
+      fetch: (async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (url.endsWith('/TX-43614842133')) {
+          return new Response(JSON.stringify(liveDetailCase.responseBody), {
+            status: liveDetailCase.httpStatus,
+            headers: liveDetailCase.responseHeaders,
+          });
+        }
+        if (url.endsWith('/SDK-NONEXISTENT-TX-000000000')) {
+          return new Response(JSON.stringify(notFoundCase.responseBody), {
+            status: notFoundCase.httpStatus,
+            headers: notFoundCase.responseHeaders,
+          });
+        }
+        const target = url.includes('limit=2') ? pagedCase : noQueryCase;
+        return new Response(JSON.stringify(target.responseBody), {
+          status: target.httpStatus,
+          headers: target.responseHeaders,
+        });
+      }) as typeof globalThis.fetch,
+    });
+
+    const noQuery = await client.orders.listTransactions();
+    expect(noQuery).toEqual(noQueryCase.responseBody);
+    expect(noQuery.pagination).toEqual({ total: 33, page: 1, limit: 25, pages: 2, lastPage: 2 });
+    expect(typeof noQuery.body[0]?.amount).toBe('number');
+    expect(typeof noQuery.body[0]?.totalAuthorizedAmount).toBe('string');
+
+    const paged = await client.orders.listTransactions({ page: 1, limit: 2 });
+    expect(paged).toEqual(pagedCase.responseBody);
+    expect(paged.pagination?.limit).toBe(2);
+
+    const detail = await client.orders.getTransaction('TX-43614842133');
+    expect(detail).toEqual((liveDetailCase.responseBody as { body: unknown }).body);
+    expect(detail.transactionId).toBe('TX-43614842133');
+
+    let caught: unknown;
+    try {
+      await client.orders.getTransaction('SDK-NONEXISTENT-TX-000000000');
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(KashierNotFoundError);
+    const errObj = caught as KashierNotFoundError;
+    expect(errObj.httpStatus).toBe(404);
+    expect(errObj.message).toBe(notFoundCase.errorMessage);
+    expect(JSON.stringify(errObj.toJSON())).not.toContain(secret);
+  });
+
+  it('replays OQ-E03-3 exportTransactions JSON async ack and OQ-E03-4 reverse body acceptance', async () => {
+    const exportNoQueryCase = findCase('oq-e03-3-export-no-query');
+    const exportFilteredCase = findCase('oq-e03-3-export-filtered');
+    const reverseCase = findCase('oq-e03-4-reverse-with-api-operation');
+    const secret = 'ksk_test_oq_e03_export_reverse_secret';
+    const captured: Array<{ method: string; url: string; body: unknown }> = [];
+
+    const client = new Kashier({
+      merchantId: 'MID-OQ-E03-CONTRACT',
+      secretKey: secret,
+      paymentApiKey: 'oq-e03-pay-key',
+      mode: 'test',
+      maxRetries: 2,
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        captured.push({
+          method: init?.method ?? 'GET',
+          url,
+          body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+        });
+        if (url.includes('/v3/payment/export')) {
+          const target = url.includes('status=CAPTURED') ? exportFilteredCase : exportNoQueryCase;
+          return new Response(JSON.stringify(target.responseBody), {
+            status: target.httpStatus,
+            headers: target.responseHeaders,
+          });
+        }
+        return new Response(JSON.stringify(reverseCase.responseBody), {
+          status: reverseCase.httpStatus,
+          headers: reverseCase.responseHeaders,
+        });
+      }) as typeof globalThis.fetch,
+    });
+
+    const exportAck = await client.orders.exportTransactions();
+    expect(exportAck).toEqual(exportNoQueryCase.responseBody);
+    expect(typeof exportAck.messages?.en).toBe('string');
+    expect(typeof exportAck.messages?.ar).toBe('string');
+
+    const exportFilteredAck = await client.orders.exportTransactions({
+      status: 'CAPTURED',
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+    });
+    expect(exportFilteredAck).toEqual(exportFilteredCase.responseBody);
+    expect(typeof exportFilteredAck.messages?.en).toBe('string');
+    expect(typeof exportFilteredAck.messages?.ar).toBe('string');
+
+    let caught: unknown;
+    try {
+      await client.orders.reverse('PROBE-SDK-NONEXISTENT-ORDER-0000', {
+        reason: 'sdk-sandbox-probe',
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(KashierNotFoundError);
+    const errObj = caught as KashierNotFoundError;
+    expect(errObj.httpStatus).toBe(404);
+    expect(errObj.message).toBe(reverseCase.errorMessage);
+    expect(JSON.stringify(errObj.toJSON())).not.toContain(secret);
+
+    expect(captured).toEqual([
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/export',
+        body: undefined,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/export?status=CAPTURED&startDate=2026-11-01&endDate=2026-11-30',
+        body: undefined,
+      },
+      {
+        method: 'PUT',
+        url: 'https://test-api.kashier.io/v3/payment/reversal/PROBE-SDK-NONEXISTENT-ORDER-0000',
+        body: reverseCase.requestBody,
+      },
+    ]);
+  });
+});

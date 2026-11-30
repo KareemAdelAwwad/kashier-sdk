@@ -119,6 +119,7 @@ describe('Kashier client instantiation and isolation', () => {
       'mode',
       'orders',
       'sessions',
+      'webhooks',
     ]);
     expect(Object.getOwnPropertyNames(client).sort()).toEqual([
       'crypto',
@@ -126,6 +127,7 @@ describe('Kashier client instantiation and isolation', () => {
       'mode',
       'orders',
       'sessions',
+      'webhooks',
     ]);
     expect(Object.isFrozen(client.sessions)).toBe(true);
     expect(Object.keys(client.sessions).sort()).toEqual([
@@ -148,17 +150,39 @@ describe('Kashier client instantiation and isolation', () => {
       'search',
       'void',
     ]);
+    expect(Object.isFrozen(client.webhooks)).toBe(true);
+    expect(Object.keys(client.webhooks).sort()).toEqual([
+      'create',
+      'delete',
+      'getPayoutFinalityStatus',
+      'isPayoutFinal',
+      'list',
+      'listEvents',
+      'listTransactionRecords',
+      'listTransferRecords',
+      'parsePayment',
+      'parsePayout',
+      'resendRecord',
+      'test',
+      'update',
+      'verify',
+      'verifyAndParse',
+      'verifyPayment',
+      'verifyPayout',
+    ]);
 
     const serialized = JSON.stringify(client);
     const inspected = inspect(client, { depth: 5, showHidden: true });
     const inspectedSessions = inspect(client.sessions, { depth: 5, showHidden: true });
     const inspectedOrders = inspect(client.orders, { depth: 5, showHidden: true });
+    const inspectedWebhooks = inspect(client.webhooks, { depth: 5, showHidden: true });
 
     for (const secret of [secretKey, paymentApiKey, transferApiKey]) {
       expect(serialized).not.toContain(secret);
       expect(inspected).not.toContain(secret);
       expect(inspectedSessions).not.toContain(secret);
       expect(inspectedOrders).not.toContain(secret);
+      expect(inspectedWebhooks).not.toContain(secret);
     }
   });
 
@@ -538,5 +562,8 @@ describe('Kashier client instantiation and isolation', () => {
     expect('default' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);
     expect('createSessionsResource' in sdk).toBe(false);
+    expect('createWebhooksResource' in sdk).toBe(false);
+    expect('HttpClient' in sdk).toBe(false);
+    expect('MerchantCredentials' in sdk).toBe(false);
   });
 });

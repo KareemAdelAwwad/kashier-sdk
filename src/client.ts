@@ -10,6 +10,7 @@ import type {
 } from './core/types';
 import { createOrdersResource, type OrdersResource } from './resources/orders';
 import { createSessionsResource, type SessionsResource } from './resources/sessions';
+import { createWebhooksResource, type WebhooksResource } from './resources/webhooks';
 
 /**
  * Isolated, multi-tenant Kashier SDK client.
@@ -25,6 +26,7 @@ export class Kashier {
   readonly crypto: KashierBoundCrypto;
   readonly sessions: SessionsResource;
   readonly orders: OrdersResource;
+  readonly webhooks: WebhooksResource;
 
   constructor(config: KashierConfig) {
     const { credentials, clientConfig } = validateConfig(config);
@@ -72,5 +74,6 @@ export class Kashier {
 
     this.sessions = createSessionsResource(this.#http, this.#credentials);
     this.orders = createOrdersResource(this.#http, this.#credentials);
+    this.webhooks = createWebhooksResource(this.#http, this.#credentials);
   }
 }

@@ -670,6 +670,239 @@ export default {
       });
     }
 
+    if (url.pathname === '/smoke-webhooks-client') {
+      const seenRequests = [];
+      const webhooksFetch = async (input, init) => {
+        const reqUrl = String(input);
+        const h = init.headers;
+        seenRequests.push({
+          method: init.method ?? 'GET',
+          url: reqUrl,
+          auth: h.get('authorization') ?? '',
+          hasIdempotencyKey: h.has('idempotency-key'),
+          body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+        });
+
+        if (init.method === 'GET' && reqUrl.endsWith('/v2/webhooks')) {
+          return new Response(
+            JSON.stringify([
+              {
+                _id: 'wh_wrk_1',
+                name: 'Worker Hook',
+                url: 'https://worker.example.com/hook',
+                events: ['pay'],
+                mode: 'test',
+              },
+            ]),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'POST' && reqUrl.endsWith('/v2/webhooks')) {
+          return new Response(
+            JSON.stringify({
+              _id: 'wh_wrk_2',
+              name: 'Created Hook',
+              url: 'https://worker.example.com/hook',
+              events: ['pay', 'TRANSFERRED'],
+              mode: 'test',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'GET' && reqUrl.endsWith('/v2/webhooks/events')) {
+          return new Response(
+            JSON.stringify([{ value: 'pay', label: 'Payment', resource: 'transaction' }]),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'PUT' && reqUrl.includes('/v2/webhooks/wh_wrk_2')) {
+          return new Response(
+            JSON.stringify({
+              _id: 'wh_wrk_2',
+              name: 'Updated Hook',
+              url: 'https://worker.example.com/hook',
+              events: ['pay'],
+              mode: 'test',
+              isActive: false,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'DELETE' && reqUrl.includes('/v2/webhooks/wh_wrk_2')) {
+          return new Response(JSON.stringify({ deleted: true }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        if (reqUrl.includes('/v2/webhooks/records/transaction/')) {
+          return new Response(
+            JSON.stringify({ success: true, body: [{ _id: 'rec_tx_wrk', status: 'delivered' }] }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.includes('/v2/webhooks/records/transfer/')) {
+          return new Response(
+            JSON.stringify({ success: true, body: [{ id: 'rec_tr_wrk', status: 'failed' }] }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.endsWith('/resend')) {
+          return new Response(
+            JSON.stringify({ recordId: 'rec_wrk_2', status: 'delivered', lastResponseStatus: 200 }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(
+          JSON.stringify({ success: true, statusCode: 200, latencyMs: 12 }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      };
+
+      const transferKey = 'workerd_bound_transfer_secret_777';
+      const clientWithTransfer = new Kashier({
+        merchantId: 'mid-workerd-wh',
+        secretKey: 'ksk_test_workerd_wh_secret',
+        paymentApiKey: '11111',
+        transferApiKey: transferKey,
+        mode: 'test',
+        fetch: webhooksFetch,
+      });
+      const clientWithoutTransfer = new Kashier({
+        merchantId: 'mid-workerd-wh-no-tr',
+        secretKey: 'ksk_test_workerd_wh_secret_2',
+        paymentApiKey: '11111',
+        mode: 'test',
+        fetch: webhooksFetch,
+      });
+
+      const listed = await clientWithTransfer.webhooks.list();
+      const created = await clientWithTransfer.webhooks.create({
+        name: 'Created Hook',
+        url: 'https://worker.example.com/hook',
+        events: ['pay', 'TRANSFERRED'],
+        headers: { 'X-A': '1', 'X-Skip': undefined },
+      });
+      const events = await clientWithTransfer.webhooks.listEvents();
+      const updated = await clientWithTransfer.webhooks.update('wh_wrk_2', {
+        name: 'Updated Hook',
+        isActive: false,
+      });
+      const txRecords = await clientWithTransfer.webhooks.listTransactionRecords('TX-WRK-1');
+      const trRecords = await clientWithTransfer.webhooks.listTransferRecords('TR-WRK-1');
+      const resent = await clientWithTransfer.webhooks.resendRecord('rec_tr_wrk');
+      const tested = await clientWithTransfer.webhooks.test('wh_wrk_2');
+      const deleted = await clientWithTransfer.webhooks.delete('wh_wrk_2');
+
+      const officialRaw = JSON.stringify({
+        event: 'pay',
+        data: {
+          amount: 1,
+          channel: 'online | e-commerce',
+          currency: 'EGP',
+          kashierOrderId: '9ad06b17-755b-4e21-9774-aff3e2726ac9',
+          merchantOrderId: '1653481557813',
+          method: 'card',
+          orderReference: 'TEST-ORD-38855',
+          status: 'SUCCESS',
+          transactionId: 'TX-249893963',
+          transactionResponseCode: '00',
+          signatureKeys: [
+            'transactionId',
+            'amount',
+            'currency',
+            'status',
+            'merchantOrderId',
+            'kashierOrderId',
+            'orderReference',
+            'method',
+            'channel',
+            'transactionResponseCode',
+          ],
+        },
+      });
+      const officialSig = '9610477b2255b2a8ef84fd89adfaa5f1305ff9c20324205851890f1ea03109f4';
+
+      const payoutPayload = {
+        merchantTransferId: 'TR-BOUND-1',
+        method: 'wallet',
+        amount: 42,
+        merchantId: 'mid-workerd-wh',
+        status: 'TRANSFERRED',
+        openForReturn: false,
+        signatureKeys: ['merchantTransferId', 'method', 'amount', 'merchantId', 'status'],
+      };
+      const payoutRaw = JSON.stringify(payoutPayload);
+      const payoutSig = await hmacSha256Hex(
+        transferKey,
+        payoutPayload.signatureKeys.map((k) => k + '=' + String(payoutPayload[k])).join('&'),
+      );
+
+      const boundPayOk = await clientWithTransfer.webhooks.verifyPayment({
+        rawBody: officialRaw,
+        signature: officialSig,
+      });
+      const boundPayParsed = await clientWithTransfer.webhooks.parsePayment({
+        rawBody: officialRaw,
+        signature: officialSig,
+      });
+      const boundPayoutOk = await clientWithTransfer.webhooks.verifyPayout({
+        rawBody: payoutRaw,
+        signature: payoutSig,
+      });
+      const boundPayoutParsed = await clientWithTransfer.webhooks.parsePayout({
+        rawBody: payoutRaw,
+        signature: payoutSig,
+      });
+      const boundUnified = await clientWithTransfer.webhooks.verifyAndParse({
+        rawBody: payoutRaw,
+        signature: payoutSig,
+      });
+      const boundFinality = clientWithTransfer.webhooks.getPayoutFinalityStatus(boundPayoutParsed);
+      const boundIsFinal = clientWithTransfer.webhooks.isPayoutFinal(boundPayoutParsed);
+
+      const noTransferVerifyPayout = await clientWithoutTransfer.webhooks.verifyPayout({
+        rawBody: payoutRaw,
+        signature: payoutSig,
+      });
+      const noTransferUnifiedVerify = await clientWithoutTransfer.webhooks.verify({
+        rawBody: payoutRaw,
+        signature: payoutSig,
+      });
+      let noTransferParsePayoutConfigErr = false;
+      try {
+        await clientWithoutTransfer.webhooks.parsePayout({
+          rawBody: payoutRaw,
+          signature: payoutSig,
+        });
+      } catch (err) {
+        noTransferParsePayoutConfigErr = err instanceof KashierConfigError;
+      }
+
+      return Response.json({
+        frozen: Object.isFrozen(clientWithTransfer.webhooks),
+        methodCount: Object.keys(clientWithTransfer.webhooks).length,
+        seenRequests,
+        listedCount: listed.length,
+        createdId: created._id,
+        eventsCount: events.length,
+        updatedName: updated.name,
+        txSuccess: txRecords.success,
+        trSuccess: trRecords.success,
+        resentId: resent.recordId,
+        testedOk: tested.success,
+        deletedOk: deleted.deleted,
+        boundPayOk,
+        boundPayEvent: boundPayParsed.event,
+        boundPayoutOk,
+        boundUnifiedKind: boundUnified.kind,
+        boundFinalityOutcome: boundFinality.outcome,
+        boundIsFinal,
+        noTransferVerifyPayout,
+        noTransferUnifiedVerify,
+        noTransferParsePayoutConfigErr,
+      });
+    }
+
     return new Response('Not Found', { status: 404 });
   },
 };
@@ -964,5 +1197,130 @@ export default {
     expect(data.mismatchCode).toBe('SIGNATURE_MISMATCH');
     expect(data.secretLeaked).toBe(false);
     expect(data.configErrOk).toBe(true);
+  });
+
+  it('executes client.webhooks /v2/webhooks management routes and bound verification inside workerd from compiled dist/index.mjs', async () => {
+    const res = await mf.dispatchFetch('http://localhost/smoke-webhooks-client');
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as {
+      frozen: boolean;
+      methodCount: number;
+      seenRequests: Array<{
+        method: string;
+        url: string;
+        auth: string;
+        hasIdempotencyKey: boolean;
+        body?: Record<string, unknown>;
+      }>;
+      listedCount: number;
+      createdId: string;
+      eventsCount: number;
+      updatedName: string;
+      txSuccess: boolean;
+      trSuccess: boolean;
+      resentId: string;
+      testedOk: boolean;
+      deletedOk: boolean;
+      boundPayOk: boolean;
+      boundPayEvent: string;
+      boundPayoutOk: boolean;
+      boundUnifiedKind: string;
+      boundFinalityOutcome: string;
+      boundIsFinal: boolean;
+      noTransferVerifyPayout: boolean;
+      noTransferUnifiedVerify: boolean;
+      noTransferParsePayoutConfigErr: boolean;
+    };
+
+    expect(data.frozen).toBe(true);
+    expect(data.methodCount).toBe(17);
+    expect(data.listedCount).toBe(1);
+    expect(data.createdId).toBe('wh_wrk_2');
+    expect(data.eventsCount).toBe(1);
+    expect(data.updatedName).toBe('Updated Hook');
+    expect(data.txSuccess).toBe(true);
+    expect(data.trSuccess).toBe(true);
+    expect(data.resentId).toBe('rec_wrk_2');
+    expect(data.testedOk).toBe(true);
+    expect(data.deletedOk).toBe(true);
+    expect(data.boundPayOk).toBe(true);
+    expect(data.boundPayEvent).toBe('pay');
+    expect(data.boundPayoutOk).toBe(true);
+    expect(data.boundUnifiedKind).toBe('payout');
+    expect(data.boundFinalityOutcome).toBe('final_transferred');
+    expect(data.boundIsFinal).toBe(true);
+    expect(data.noTransferVerifyPayout).toBe(false);
+    expect(data.noTransferUnifiedVerify).toBe(false);
+    expect(data.noTransferParsePayoutConfigErr).toBe(true);
+
+    expect(data.seenRequests).toEqual([
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/webhooks',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'POST',
+        url: 'https://test-api.kashier.io/v2/webhooks',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+        body: {
+          name: 'Created Hook',
+          url: 'https://worker.example.com/hook',
+          events: ['pay', 'TRANSFERRED'],
+          mode: 'test',
+          headers: { 'X-A': '1' },
+        },
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/webhooks/events',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'PUT',
+        url: 'https://test-api.kashier.io/v2/webhooks/wh_wrk_2',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+        body: {
+          name: 'Updated Hook',
+          isActive: false,
+        },
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/webhooks/records/transaction/TX-WRK-1',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/webhooks/records/transfer/TR-WRK-1',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'POST',
+        url: 'https://test-api.kashier.io/v2/webhooks/records/rec_tr_wrk/resend',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'POST',
+        url: 'https://test-api.kashier.io/v2/webhooks/wh_wrk_2/test',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+        body: {},
+      },
+      {
+        method: 'DELETE',
+        url: 'https://test-api.kashier.io/v2/webhooks/wh_wrk_2',
+        auth: 'ksk_test_workerd_wh_secret',
+        hasIdempotencyKey: false,
+      },
+    ]);
   });
 });

@@ -122,6 +122,21 @@ export {
   verifyRedirectSignature,
 } from './resources/sessions';
 export type {
+  CreateWebhookParams,
+  DeleteWebhookResponse,
+  ResendWebhookRecordResponse,
+  TestWebhookParams,
+  TestWebhookResponse,
+  UpdateWebhookParams,
+  Webhook,
+  WebhookDeliveryAttemptResponse,
+  WebhookDeliveryRecord,
+  WebhookDeliveryRecordsResponse,
+  WebhookDeliveryStatus,
+  WebhookEventCatalogEntry,
+  WebhooksResource,
+} from './resources/webhooks';
+export type {
   ChargeCurrency,
   NotApplicableSentinel,
   OrderStatus,

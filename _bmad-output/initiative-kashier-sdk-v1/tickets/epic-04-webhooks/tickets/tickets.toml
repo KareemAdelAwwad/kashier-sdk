@@ -1,0 +1,57 @@
+# Webhooks Verification & Management — planned stories
+# Table order is build order. `id` is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Standalone kashier-sdk/webhooks verifiers, payout finality helpers, and subpath packaging"
+description = "Delivering the standalone half of R1 and R2 plus all of R4 on top of E01's Web Crypto engine, error hierarchy, and tsdown/CI pipeline, edge and backend consumers verify and parse payment webhooks (RFC 3986 value-only encoding, signed-field guard, E05 cardToken/agreementId types), unsorted raw payout webhooks with fail-closed openForReturn finality helpers, and unified mixed-endpoint dispatches via a lightweight tree-shakeable kashier-sdk/webhooks subpath with zero HttpClient or REST imports. This also ships dual-entry tsdown/package.json ./webhooks exports and Epic 1's deferred AI-6 audit:dist, @types/bun pin, Vitest, and CI hardening, establishing the verified src/webhooks/ seam that Story 2 binds onto client.webhooks."
+verify = "Run offline Vitest unit suites on Node 20+ and Bun verifying payment vector 9610477b..., 'online | e-commerce' and !'()* encoding, signed-field guard, ignored data.hash, unsorted raw payout vectors, getPayoutFinalityStatus/isPayoutFinal, unified dispatch, and secret non-leakage, plus tsdown build, hardened audit:dist (8 dist files, 0 node:*/bare built-ins/process.env/exported any, zero HttpClient in dist/webhooks.*), attw --pack ., publint, npm pack --dry-run, and Miniflare workerd smoke tests mounting dist/webhooks.mjs."
+covers = ["R1", "R2", "R4"]
+after = ["1.1", "1.2"]
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1, AD-3, AD-4, AD-6, AD-9), Consistency conventions, Capability map",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-04-webhooks/arch-epic-webhooks/arch-epic-webhooks.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-24, AD-25, AD-26, AD-28), Stack",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-04-webhooks/arch-epic-webhooks/contract.yaml, sections module_layout, public_exports, constants, verification_contracts, packaging_and_ci_hardening, wire_dtos",
+  "retrospective — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-01-core-client/epic-01-core-client-retrospective.md, section Action items (AI-6)",
+]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Client-bound webhook verification, /v2/webhooks management resource, and cross-runtime gates"
+description = "Completing the client-bound half of R1 and R2, all of R3, and the offline/workerd half of R5 on top of Story 1's src/webhooks/ seam, multi-tenant backends manage all 9 /v2/webhooks endpoints via private frozen client.webhooks (CRUD with default client.mode and strict https: URLs, events catalog, transaction and transfer delivery logs, 429-aware resend, and signed test delivery with 0 default retries on mutations) alongside bound payment, payout, unified, and finality helpers. Root kashier-sdk exports all 44 runtime values and webhook management types cleanly without leaking internal factories or breaking dist/webhooks.* isolation, providing the verified client.webhooks surface for Story 3's live sandbox suite."
+verify = "Run offline Node 20+ and Bun Vitest unit and contract suites covering all 9 /v2/webhooks endpoints, strict https:/path-ID/params validation, 0-retry mutation and 429 KashierRateLimitError behavior, client-bound verification (including missing transferApiKey handling), root export and private-encapsulation manifests, plus tsdown build, hardened audit:dist, attw --pack ., publint, npm pack --dry-run, and Miniflare workerd smoke tests covering both dist/webhooks.mjs and client.webhooks."
+covers = ["R1", "R2", "R3", "R5"]
+after = [1]
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1, AD-2, AD-3, AD-4, AD-5, AD-6, AD-7, AD-9), Consistency conventions, Capability map",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-04-webhooks/arch-epic-webhooks/arch-epic-webhooks.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-24, AD-25, AD-26, AD-27, AD-28)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-04-webhooks/arch-epic-webhooks/contract.yaml, sections module_layout, public_exports, client_attachment, constants, verification_contracts, webhooks_resource, packaging_and_ci_hardening, wire_dtos",
+]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Opt-in sandbox webhooks integration suite and OQ-E04-1 through OQ-E04-4 wire verification"
+description = "Completing the live sandbox half of R5 on top of Story 2's verified client.webhooks surface, developers verify live /v2/webhooks reads, events catalog, delivery logs, and create/update/test/delete lifecycle behavior (with try/finally cleanup protecting the 5-per-mode cap) against test-api.kashier.io, settle OQ-E04-1 through OQ-E04-4, commit sanitized fixtures passing sandbox-fixtures.test.ts, and skip cleanly when credentials are absent. A person supplies KASHIER_TEST_* credentials locally and runs the live sandbox integration suite."
+verify = "Run vitest run test/integration/webhooks.sandbox.test.ts without KASHIER_TEST_* credentials to confirm clean skip, then run with KASHIER_TEST_* credentials against test-api.kashier.io to verify live /v2/webhooks reads, events, delivery logs, and create/update/test/delete cleanup, settle OQ-E04-1..OQ-E04-4, commit sanitized fixtures under test/contract/fixtures/ passing sandbox-fixtures.test.ts, and re-run all offline Node/Bun, workerd, and packaging gates green."
+covers = ["R5"]
+after = [2, "1.3"]
+hitl = true
+risk = "medium"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-5, AD-10)",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-04-webhooks/arch-epic-webhooks/arch-epic-webhooks.md, sections Codebase grounding, Story seam contracts, Open questions (OQ-E04-1–OQ-E04-4)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-04-webhooks/arch-epic-webhooks/contract.yaml, sections webhooks_resource, wire_dtos, sandbox_integration",
+]
+refine = true
+plan_checkpoint = true

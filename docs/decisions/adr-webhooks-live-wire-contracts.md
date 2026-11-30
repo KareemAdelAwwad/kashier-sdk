@@ -1,0 +1,26 @@
+# ADR: Empirical Webhooks `/v2/webhooks` Live Wire Contracts (`OQ-E04-1`–`OQ-E04-4`)
+
+## Context
+
+Epic 04 (`epic-04-webhooks`) designed `client.webhooks` management endpoints against Kashier's OpenAPI 3.1.0 specification, leaving four unprobed live wire observations (`OQ-E04-1`–`OQ-E04-4`) unconfirmed against `test-api.kashier.io`:
+
+1. Whether `GET /v2/webhooks` and `GET /v2/webhooks/events` return raw top-level JSON arrays or wrapped objects, and how mode scoping behaves with a test-mode `secretKey`.
+2. Exact HTTP `200` acknowledgement shape on `DELETE /v2/webhooks/{webhookId}` (and mutation lifecycle behavior in sandbox).
+3. Live `WebhookDeliveryRecord` identifier (`_id` vs. `id`) and empty/unknown ID status on `GET /v2/webhooks/records/{transaction,transfer}/{id}`.
+4. Live `POST /v2/webhooks/{webhookId}/test` behavior with empty `{}` vs. ad-hoc overrides.
+
+## Decision
+
+Based on forced-`test` live sandbox runs in `test/integration/webhooks.sandbox.test.ts` (wire responses scrubbed and recorded in `test/contract/fixtures/oq-e04-webhooks-wire-contracts.json`), `kashier-sdk` locks the following `/v2/webhooks` wire contracts:
+
+- **`OQ-E04-1` (`GET /v2/webhooks` & `GET /v2/webhooks/events`):** Both endpoints return HTTP `200` **`{ body: [...], message: string }` transport wrappers** (`"Webhooks fetched successfully"` and `"Webhook events fetched successfully"`) — **not** raw top-level arrays as declared in OpenAPI. `GET /v2/webhooks` with a test-mode `secretKey` returns webhooks across **both** `'live'` and `'test'` modes (optional `?mode=test` filters to test mode). Each live `Webhook` item identifies itself via **`id`** (24-char ObjectId hex string, omitting `_id`) and returns a mixed `events` array containing transfer string literals (`"INITIATED"`, `"TRANSFERRED"`, `"FAILED"`) alongside channel-scoped transaction objects (`{ event: "pay", channel: "all" }`, etc.). `GET /v2/webhooks/events` returns `9` entries (`pay`, `capture`, `authorize`, `refund`, `void`, `reversal`, `INITIATED`, `TRANSFERRED`, `FAILED` — `IN_TRANSIT` currently absent in sandbox, with `pay` labeled `"Transaction - Success"` and `reversal` labeled `"Transaction - Failed"`). Accordingly:
+  - `client.webhooks.list()` and `listEvents()` unwrap `{ body: [...] }` while retaining compatibility with raw JSON arrays (`[...]`) and rejecting any other `200` shape with `KashierApiError(httpStatus: 200)` + scrubbed `rawBody`.
+  - `client.webhooks.create()` and `update()` similarly unwrap `{ body: Webhook, message }` transport wrappers when present while retaining compatibility with direct `Webhook` objects.
+  - `Webhook` types both `id?: string | undefined` and `_id?: string | undefined`, and types `events` as `readonly WebhookEventSubscriptionItem[]` (`WebhookSubscriptionEvent | WebhookChannelEventSubscription`, where `WebhookChannelEventSubscription = { readonly event: WebhookSubscriptionEvent; readonly channel?: string | undefined }`).
+- **`OQ-E04-2` (`POST`/`PUT`/`DELETE /v2/webhooks` & `POST /v2/webhooks/records/{recordId}/resend`):** All four mutation routes are mounted on `test-api.kashier.io` and currently gated by Kashier's sandbox maintenance kill switch returning HTTP `400` `{ error: { cause: "The request is invalid" }, messages: { en: "Webhook changes are temporarily disabled. Existing webhooks keep working.", ar: "..." }, status: "FAILURE" }`, normalized cleanly to `KashierValidationError` after `1` attempt (`0` retries) with zero credential/signature leakage. `DeleteWebhookResponse` remains `Record<string, unknown>` (raw-faithful per `AD-5`) and `webhooks.sandbox.test.ts` preserves the `5`-per-mode pre-check and `try/finally` deletion cleanup so full CRUD + `DELETE` ack verification activates automatically once Kashier lifts the sandbox write flag.
+- **`OQ-E04-3` (`GET /v2/webhooks/records/{transaction,transfer}/{id}`):** Both delivery-log lookup paths currently return Express HTTP `404` HTML (`Cannot GET /v2/webhooks/records/{transaction,transfer}/{id}`) on `test-api.kashier.io` (not yet deployed on sandbox), normalized cleanly to `KashierNotFoundError` (`httpStatus: 404`) with zero secret leakage. `WebhookDeliveryRecord` retains optional `_id?: string | undefined` and `id?: string | undefined` inside `{ success?, body? }` per OpenAPI and `AD-5`.
+- **`OQ-E04-4` (`POST /v2/webhooks/{webhookId}/test`):** Currently returns Express HTTP `404` HTML (`Cannot POST /v2/webhooks/{id}/test`) on `test-api.kashier.io` (not yet deployed on sandbox), normalized cleanly to `KashierNotFoundError` (`httpStatus: 404`) after `1` attempt (`0` retries) with zero secret leakage. `TestWebhookParams` (`{}` when omitted) and `TestWebhookResponse` (`{ success?, statusCode?, responseBody?, latencyMs? }`) remain aligned with OpenAPI.
+
+## Why
+
+Empirically probing `test-api.kashier.io` before `v1.0` freeze prevented a critical production runtime failure (`list()` and `listEvents()` rejecting Kashier's real `{ body, message }` wrapper), aligned `Webhook` with live `id` and `{ event, channel }` event entries (`AD-5`, `INV-6`), and documented the exact sandbox mutation kill-switch and undeployed-route states so offline fixtures and opt-in sandbox runs remain deterministic and honest (`OKR-3`).

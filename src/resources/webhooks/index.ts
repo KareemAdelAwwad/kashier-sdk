@@ -1,4 +1,9 @@
-import { KashierApiError, KashierConfigError, redactObject } from '../../core/errors';
+import {
+  isPlainRecord,
+  KashierApiError,
+  KashierConfigError,
+  redactObject,
+} from '../../core/errors';
 import type { HttpClient } from '../../core/http';
 import type { MerchantCredentials, RequestOptions } from '../../core/types';
 import {
@@ -47,13 +52,65 @@ export type {
   TestWebhookResponse,
   UpdateWebhookParams,
   Webhook,
+  WebhookChannelEventSubscription,
   WebhookDeliveryAttemptResponse,
   WebhookDeliveryRecord,
   WebhookDeliveryRecordsResponse,
   WebhookDeliveryStatus,
   WebhookEventCatalogEntry,
+  WebhookEventSubscriptionItem,
   WebhooksResource,
 } from './types';
+
+function unwrapArrayResponse<T>(
+  response: unknown,
+  endpoint: string,
+  label: string,
+  secrets: readonly string[],
+): readonly T[] {
+  if (Array.isArray(response)) {
+    return response as readonly T[];
+  }
+  if (isPlainRecord(response) && Array.isArray(response.body)) {
+    return response.body as readonly T[];
+  }
+  throw new KashierApiError(
+    `Malformed ${label} response: expected a JSON array or an object with an array "body" property.`,
+    {
+      httpStatus: 200,
+      endpoint,
+      rawBody: redactObject(response, secrets),
+    },
+  );
+}
+
+function unwrapWebhookObject(
+  response: unknown,
+  endpoint: string,
+  secrets: readonly string[],
+): Webhook {
+  if (isPlainRecord(response)) {
+    if (Object.hasOwn(response, 'body')) {
+      if (isPlainRecord(response.body)) {
+        return response.body as unknown as Webhook;
+      }
+      throw new KashierApiError(
+        'Malformed webhook response: expected a plain object "body" property.',
+        {
+          httpStatus: 200,
+          endpoint,
+          rawBody: redactObject(response, secrets),
+        },
+      );
+    }
+    return response as unknown as Webhook;
+  }
+  throw new KashierApiError('Malformed webhook response: expected a JSON object.', {
+    httpStatus: 200,
+    endpoint,
+    rawBody: redactObject(response, secrets),
+  });
+}
 
 /**
  * Internal factory constructing the frozen `WebhooksResource` bound to a single
@@ -79,15 +136,7 @@ export function createWebhooksResource(
       options,
     });
 
-    if (!Array.isArray(response)) {
-      throw new KashierApiError('Malformed webhooks list response: expected a JSON array.', {
-        httpStatus: 200,
-        endpoint: 'GET /v2/webhooks',
-        rawBody: redactObject(response, secrets),
-      });
-    }
-
-    return response as readonly Webhook[];
+    return unwrapArrayResponse<Webhook>(response, 'GET /v2/webhooks', 'webhooks list', secrets);
   };
 
   const create = async (
@@ -95,7 +144,7 @@ export function createWebhooksResource(
     options?: RequestOptions,
   ): Promise<Webhook> => {
     const body = serializeCreateWebhookBody(params, credentials.mode);
-    return http.request<Webhook>({
+    const response = await http.request<unknown>({
       method: 'POST',
       host: 'api',
       path: '/v2/webhooks',
@@ -104,6 +153,8 @@ export function createWebhooksResource(
       body,
       options,
     });
+
+    return unwrapWebhookObject(response, 'POST /v2/webhooks', secrets);
   };
 
   const listEvents = async (
@@ -118,18 +169,12 @@ export function createWebhooksResource(
       options,
     });
 
-    if (!Array.isArray(response)) {
-      throw new KashierApiError(
-        'Malformed webhook events catalog response: expected a JSON array.',
-        {
-          httpStatus: 200,
-          endpoint: 'GET /v2/webhooks/events',
-          rawBody: redactObject(response, secrets),
-        },
-      );
-    }
-
-    return response as readonly WebhookEventCatalogEntry[];
+    return unwrapArrayResponse<WebhookEventCatalogEntry>(
+      response,
+      'GET /v2/webhooks/events',
+      'webhook events catalog',
+      secrets,
+    );
   };
 
   const update = async (
@@ -139,15 +184,18 @@ export function createWebhooksResource(
   ): Promise<Webhook> => {
     const trimmedId = requirePathId(webhookId, 'webhookId');
     const body = serializeUpdateWebhookBody(params);
-    return http.request<Webhook>({
+    const path = `/v2/webhooks/${encodeURIComponent(trimmedId)}`;
+    const response = await http.request<unknown>({
       method: 'PUT',
       host: 'api',
-      path: `/v2/webhooks/${encodeURIComponent(trimmedId)}`,
+      path,
       auth: 'secretKey',
       responseType: 'json',
       body,
       options,
     });
+
+    return unwrapWebhookObject(response, `PUT ${path}`, secrets);
   };
 
   const deleteWebhook = async (

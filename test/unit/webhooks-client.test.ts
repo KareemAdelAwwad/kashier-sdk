@@ -21,11 +21,13 @@ import {
   verifyWebhook,
   WEBHOOK_SUBSCRIBABLE_EVENTS,
   type Webhook,
+  type WebhookChannelEventSubscription,
   type WebhookDeliveryAttemptResponse,
   type WebhookDeliveryRecord,
   type WebhookDeliveryRecordsResponse,
   type WebhookDeliveryStatus,
   type WebhookEventCatalogEntry,
+  type WebhookEventSubscriptionItem,
   type WebhookSubscriptionEvent,
   type WebhooksResource,
 } from '../../src/index';
@@ -653,11 +655,20 @@ describe('Pre-flight validation for /v2/webhooks management methods (R3)', () =>
       success: true,
       body: [record],
     };
+    const channelSub: WebhookChannelEventSubscription = {
+      event: eventLiteral,
+      channel: 'all',
+    };
+    const mixedEvents: readonly WebhookEventSubscriptionItem[] = [
+      ...createParams.events,
+      channelSub,
+    ];
     const webhook: Webhook = {
+      id: 'wh_live_1',
       _id: 'wh_1',
       name: createParams.name,
       url: createParams.url,
-      events: createParams.events,
+      events: mixedEvents,
       mode: 'test',
     };
     const catalog: WebhookEventCatalogEntry = {

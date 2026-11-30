@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
@@ -16,6 +18,7 @@ import {
   type TelemetryResponseEvent,
   type TestWebhookResponse,
   type Webhook,
+  type WebhookChannelEventSubscription,
   type WebhookDeliveryRecordsResponse,
   type WebhookEventCatalogEntry,
 } from '../../src/index';
@@ -813,6 +816,286 @@ describe('Webhooks /v2/webhooks management offline contract tests (R3)', () => {
     });
     for (const secret of [secretKey, paymentApiKey, transferApiKey, leakedSig]) {
       expect(telemetrySnapshot).not.toContain(secret);
+    }
+  });
+});
+
+interface OqE04FixtureCase {
+  readonly id: string;
+  readonly method: string;
+  readonly host: 'api';
+  readonly path: string;
+  readonly auth: 'secretKey';
+  readonly requestBody?: unknown;
+  readonly httpStatus: number;
+  readonly outcome: 'ok' | 'api_error';
+  readonly errorClass?: string;
+  readonly errorMessage?: string;
+  readonly responseHeaders: Record<string, string>;
+  readonly responseBody: unknown;
+}
+
+interface OqE04FixtureFile {
+  readonly id: string;
+  readonly mode: 'test';
+  readonly status: string;
+  readonly cases: readonly OqE04FixtureCase[];
+}
+
+describe('Webhooks OQ-E04-1..OQ-E04-4 live wire fixture replay (AD-5 / OKR-3)', () => {
+  const fixturePath = resolve('test/contract/fixtures/oq-e04-webhooks-wire-contracts.json');
+  const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as OqE04FixtureFile;
+
+  function findCase(id: string): OqE04FixtureCase {
+    const found = fixture.cases.find((c) => c.id === id);
+    if (!found) {
+      throw new Error(`Missing OQ-E04 fixture case: ${id}`);
+    }
+    return found;
+  }
+
+  function makeFixtureResponse(target: OqE04FixtureCase): Response {
+    const payload =
+      typeof target.responseBody === 'string'
+        ? target.responseBody
+        : JSON.stringify(target.responseBody);
+    return new Response(payload, {
+      status: target.httpStatus,
+      headers: target.responseHeaders,
+    });
+  }
+
+  it('replays OQ-E04-1 wrapped { body, message } responses for list() and listEvents() with id and channel-scoped events', async () => {
+    const listCase = findCase('oq-e04-1-list-webhooks');
+    const eventsCase = findCase('oq-e04-1-list-events');
+    const urls: string[] = [];
+
+    const client = new Kashier({
+      merchantId: 'MID-TEST-REDACTED',
+      secretKey: 'ksk_test_oq_e04_list_secret',
+      paymentApiKey: 'oq-e04-pay-key',
+      mode: 'test',
+      fetch: (async (input: RequestInfo | URL) => {
+        const url =
+          typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        urls.push(url);
+        return makeFixtureResponse(url.endsWith('/v2/webhooks/events') ? eventsCase : listCase);
+      }) as typeof globalThis.fetch,
+    });
+
+    const listed = await client.webhooks.list();
+    const expectedWebhooks = (listCase.responseBody as { body: Webhook[] }).body;
+    expect(listed).toEqual(expectedWebhooks);
+    expect(listed).toHaveLength(2);
+    expect(listed[0]?.id).toBe('507f1f77bcf86cd799439011');
+    expect(listed[0]?.mode).toBe('live');
+    expect(listed[1]?.id).toBe('507f1f77bcf86cd799439012');
+    expect(listed[1]?.mode).toBe('test');
+    const channelEvent = listed[0]?.events[3] as WebhookChannelEventSubscription | undefined;
+    expect(channelEvent).toEqual({ event: 'pay', channel: 'all' });
+
+    const catalog = await client.webhooks.listEvents();
+    const expectedCatalog = (eventsCase.responseBody as { body: WebhookEventCatalogEntry[] }).body;
+    expect(catalog).toEqual(expectedCatalog);
+    expect(catalog).toHaveLength(9);
+    expect(catalog.find((e) => e.value === 'pay')?.label).toBe('Transaction - Success');
+    expect(catalog.find((e) => e.value === 'reversal')?.label).toBe('Transaction - Failed');
+
+    expect(urls).toEqual([
+      'https://test-api.kashier.io/v2/webhooks',
+      'https://test-api.kashier.io/v2/webhooks/events',
+    ]);
+  });
+
+  it('unwraps { body: Webhook, message } transport wrappers on create() and update() and rejects non-object 200 with scrubbed rawBody', async () => {
+    const secretKey = 'ksk_test_oq_e04_wrap_secret';
+    const paymentApiKey = 'oq_e04_wrap_pay_key';
+    const wrappedWebhook: Webhook = {
+      id: '507f1f77bcf86cd799439015',
+      merchantId: 'MID-TEST-REDACTED',
+      name: 'Wrapped Hook',
+      url: 'https://example.com/webhooks/kashier',
+      events: ['INITIATED', { event: 'pay', channel: 'all' }],
+      headers: {},
+      mode: 'test',
+      isActive: true,
+    };
+
+    let malformedPayload: unknown;
+    const client = new Kashier({
+      merchantId: 'MID-TEST-REDACTED',
+      secretKey,
+      paymentApiKey,
+      mode: 'test',
+      fetch: (async () => {
+        if (malformedPayload !== undefined) {
+          return new Response(JSON.stringify(malformedPayload), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ body: wrappedWebhook, message: 'OK' }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }) as unknown as typeof globalThis.fetch,
+    });
+
+    const created = await client.webhooks.create({
+      name: 'Wrapped Hook',
+      url: 'https://example.com/webhooks/kashier',
+      events: ['pay'],
+    });
+    expect(created).toEqual(wrappedWebhook);
+
+    const updated = await client.webhooks.update('507f1f77bcf86cd799439015', { isActive: false });
+    expect(updated).toEqual(wrappedWebhook);
+
+    const malformedBodies: unknown[] = [
+      [secretKey, paymentApiKey],
+      { body: null, message: 'OK' },
+      { body: [secretKey] },
+    ];
+
+    for (const payload of malformedBodies) {
+      malformedPayload = payload;
+      for (const invoke of [
+        () =>
+          client.webhooks.create({
+            name: 'Malformed',
+            url: 'https://example.com/webhooks/kashier',
+            events: ['pay'],
+          }),
+        () => client.webhooks.update('507f1f77bcf86cd799439015', { isActive: false }),
+      ]) {
+        let caught: unknown;
+        try {
+          await invoke();
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(KashierApiError);
+        if (caught instanceof KashierApiError) {
+          expect(caught.httpStatus).toBe(200);
+          const serialized = JSON.stringify(caught.toJSON());
+          expect(serialized).not.toContain(secretKey);
+          expect(serialized).not.toContain(paymentApiKey);
+        }
+      }
+    }
+  });
+
+  it('replays OQ-E04-2 sandbox mutation kill-switch 400 envelopes with 0 retries and zero credential leakage', async () => {
+    const secretKey = 'ksk_test_oq_e04_disabled_secret';
+    const paymentApiKey = 'oq_e04_disabled_pay_key';
+    const cases = [
+      {
+        fixtureCase: findCase('oq-e04-2-create-disabled'),
+        run: (client: Kashier) =>
+          client.webhooks.create({
+            name: 'SDK Sandbox Test Webhook',
+            url: 'https://example.com/kashier-sdk-sandbox-webhook',
+            events: ['pay', 'refund'],
+            mode: 'test',
+            headers: { 'X-SDK-Sandbox': '1' },
+            isActive: true,
+          }),
+      },
+      {
+        fixtureCase: findCase('oq-e04-2-update-disabled'),
+        run: (client: Kashier) =>
+          client.webhooks.update('600000000000000000000000', { isActive: false }),
+      },
+      {
+        fixtureCase: findCase('oq-e04-2-delete-disabled'),
+        run: (client: Kashier) => client.webhooks.delete('600000000000000000000000'),
+      },
+      {
+        fixtureCase: findCase('oq-e04-2-resend-disabled'),
+        run: (client: Kashier) => client.webhooks.resendRecord('600000000000000000000000'),
+      },
+    ];
+
+    for (const entry of cases) {
+      let attempts = 0;
+      const client = new Kashier({
+        merchantId: 'MID-TEST-REDACTED',
+        secretKey,
+        paymentApiKey,
+        mode: 'test',
+        maxRetries: 2,
+        fetch: (async () => {
+          attempts++;
+          return makeFixtureResponse(entry.fixtureCase);
+        }) as unknown as typeof globalThis.fetch,
+      });
+
+      let caught: unknown;
+      try {
+        await entry.run(client);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(attempts, entry.fixtureCase.id).toBe(1);
+      expect(caught, entry.fixtureCase.id).toBeInstanceOf(KashierValidationError);
+      const errObj = caught as KashierValidationError;
+      expect(errObj.httpStatus).toBe(400);
+      expect(errObj.message).toBe(entry.fixtureCase.errorMessage);
+      const serialized = JSON.stringify(errObj.toJSON());
+      expect(serialized).not.toContain(secretKey);
+      expect(serialized).not.toContain(paymentApiKey);
+    }
+  });
+
+  it('replays OQ-E04-3 & OQ-E04-4 Express HTML 404 normalization on undeployed sandbox routes with zero secret leakage', async () => {
+    const secretKey = 'ksk_test_oq_e04_404_secret';
+    const paymentApiKey = 'oq_e04_404_pay_key';
+    const cases = [
+      {
+        fixtureCase: findCase('oq-e04-3-transaction-records-route-404'),
+        run: (client: Kashier) =>
+          client.webhooks.listTransactionRecords('SDK-NONEXISTENT-TX-000000000'),
+      },
+      {
+        fixtureCase: findCase('oq-e04-3-transfer-records-route-404'),
+        run: (client: Kashier) =>
+          client.webhooks.listTransferRecords('SDK-NONEXISTENT-TR-000000000'),
+      },
+      {
+        fixtureCase: findCase('oq-e04-4-test-webhook-route-404'),
+        run: (client: Kashier) => client.webhooks.test('600000000000000000000000'),
+      },
+    ];
+
+    for (const entry of cases) {
+      let attempts = 0;
+      const client = new Kashier({
+        merchantId: 'MID-TEST-REDACTED',
+        secretKey,
+        paymentApiKey,
+        mode: 'test',
+        maxRetries: 2,
+        fetch: (async () => {
+          attempts++;
+          return makeFixtureResponse(entry.fixtureCase);
+        }) as unknown as typeof globalThis.fetch,
+      });
+
+      let caught: unknown;
+      try {
+        await entry.run(client);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(attempts, entry.fixtureCase.id).toBe(1);
+      expect(caught, entry.fixtureCase.id).toBeInstanceOf(KashierNotFoundError);
+      const errObj = caught as KashierNotFoundError;
+      expect(errObj.httpStatus).toBe(404);
+      const serialized = JSON.stringify(errObj.toJSON());
+      expect(serialized).not.toContain(secretKey);
+      expect(serialized).not.toContain(paymentApiKey);
     }
   });
 });

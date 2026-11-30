@@ -129,11 +129,13 @@ export type {
   TestWebhookResponse,
   UpdateWebhookParams,
   Webhook,
+  WebhookChannelEventSubscription,
   WebhookDeliveryAttemptResponse,
   WebhookDeliveryRecord,
   WebhookDeliveryRecordsResponse,
   WebhookDeliveryStatus,
   WebhookEventCatalogEntry,
+  WebhookEventSubscriptionItem,
   WebhooksResource,
 } from './resources/webhooks';
 export type {

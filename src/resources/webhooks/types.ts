@@ -18,20 +18,41 @@ import type {
 export type WebhookDeliveryStatus = 'delivered' | 'failed' | 'pending' | (string & {});
 
 /**
+ * Channel-scoped event subscription entry returned inside `Webhook.events` on live
+ * Kashier `GET /v2/webhooks` responses (e.g., `{ event: 'pay', channel: 'all' }`).
+ */
+export interface WebhookChannelEventSubscription {
+  readonly event: WebhookSubscriptionEvent;
+  readonly channel?: string | undefined;
+}
+
+/**
+ * Raw element of `Webhook.events` as returned by Kashier (`AD-5`).
+ * Transfer events appear as string literals (`'INITIATED'`, `'TRANSFERRED'`, `'FAILED'`),
+ * while transaction subscriptions may appear as string literals or `{ event, channel }` objects.
+ */
+export type WebhookEventSubscriptionItem =
+  | WebhookSubscriptionEvent
+  | WebhookChannelEventSubscription;
+
+/**
  * Configured webhook endpoint returned by Kashier's `/v2/webhooks` management API.
  *
  * @remarks
  * - Kashier enforces a maximum of **5 webhooks per mode** (5 in `'test'` + 5 in `'live'`).
  * - **Exact-match event subscriptions:** Subscribing to `'refund'` does **NOT** deliver
  *   `'partial_refund'` (nor `'reject'`).
+ * - Live `GET /v2/webhooks` responses identify webhooks via `id` (whereas OpenAPI examples
+ *   show `_id`); read `webhook.id ?? webhook._id` for compatibility across both shapes.
  */
 export interface Webhook {
-  readonly _id: string;
+  readonly id?: string | undefined;
+  readonly _id?: string | undefined;
   readonly merchantId?: string | undefined;
   readonly name: string;
   readonly url: string;
   readonly headers?: Readonly<Record<string, string>> | undefined;
-  readonly events: readonly WebhookSubscriptionEvent[];
+  readonly events: readonly WebhookEventSubscriptionItem[];
   readonly mode: KashierMode;
   readonly isActive?: boolean | undefined;
   readonly createdAt?: string | undefined;

@@ -319,6 +319,7 @@ export interface TransactionDetailSourceOfFunds {
 export interface TransactionDetails {
   readonly transactionId?: string | undefined;
   readonly method?: string | undefined;
+  readonly amount?: number | string | undefined;
   readonly currency?: ChargeCurrency | (string & {}) | undefined;
   readonly paymentChannel?: string | undefined;
   readonly status?: string | undefined;

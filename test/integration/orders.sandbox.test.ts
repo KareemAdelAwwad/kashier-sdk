@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Kashier, KashierApiError, KashierAuthError, KashierNotFoundError } from '../../src/index';
+import { Kashier, KashierApiError, KashierNotFoundError } from '../../src/index';
 import { loadSandboxEnv } from './_env';
 
 const { merchantId, secretKey, paymentApiKey, transferApiKey, hasSandboxCredentials } =
@@ -44,6 +44,10 @@ describe.skipIf(!hasSandboxCredentials)(
         ) {
           throw new Error(`Refusing non-sandbox request in integration test: ${url}`);
         }
+        const headers = new Headers(init?.headers);
+        expect(headers.has('idempotency-key')).toBe(false);
+        const authHeader = headers.get('authorization') ?? '';
+        expect(authHeader.startsWith('Bearer ')).toBe(false);
         requestedUrls.push(`${init?.method ?? 'GET'} ${url}`);
         return globalThis.fetch(input, init);
       }) as typeof globalThis.fetch;
@@ -198,11 +202,7 @@ describe.skipIf(!hasSandboxCredentials)(
           expect((exportAck.messages?.ar ?? '').length).toBeGreaterThan(0);
         } catch (err) {
           assertNoCredentialLeak(err, activeSecrets);
-          if (err instanceof KashierAuthError && err.httpStatus === 403) {
-            expect(err.httpStatus).toBe(403);
-          } else {
-            throw err;
-          }
+          throw err;
         }
       }
 
@@ -264,7 +264,7 @@ describe.skipIf(!hasSandboxCredentials)(
           thrown = err;
         }
 
-        // Strict 0-retry enforcement on financial mutations (INV-4)
+        // Single-attempt order-lookup verification (503/network 0-retry enforcement is proven offline)
         expect(
           requestedUrls.length - beforeCount,
           `Expected exactly 1 HTTP attempt for ${mutation.name}`,

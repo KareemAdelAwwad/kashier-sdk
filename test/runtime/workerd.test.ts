@@ -422,6 +422,41 @@ export default {
           );
         }
 
+        if (reqUrl.includes('/v2/aggregator/transactions/TX-WRK-1')) {
+          return new Response(
+            JSON.stringify({
+              message: 'Transaction fetched',
+              body: {
+                transactionId: 'TX-WRK-1',
+                amount: 250,
+                currency: 'EGP',
+                status: 'SUCCESS',
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        if (reqUrl.includes('/v2/aggregator/transactions')) {
+          return new Response(
+            JSON.stringify({
+              body: [{ transactionId: 'TX-WRK-1', amount: 250, currency: 'EGP' }],
+              pagination: { total: 1, page: 1, limit: 25, pages: 1, lastPage: 1 },
+              message: 'Transactions retrieved',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        if (reqUrl.includes('/v3/payment/export')) {
+          return new Response(
+            JSON.stringify({
+              messages: { en: 'Export queued', ar: 'جاري التصدير' },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
         return new Response(
           JSON.stringify({
             status: 'SUCCESS',
@@ -443,6 +478,10 @@ export default {
       const failedOrder = searchRes.data[0];
       const unknownOrder = searchRes.data[1];
 
+      const listTxRes = await client.orders.listTransactions({ page: 1, limit: 5 });
+      const txDetail = await client.orders.getTransaction('TX-WRK-1');
+      const exportRes = await client.orders.exportTransactions({ status: 'CAPTURED' });
+
       const standaloneFailed = getReconciliationStatus(failedOrder);
       const boundFailed = client.orders.getReconciliationStatus(failedOrder);
       const safeFailed = isSafeToRetry(failedOrder);
@@ -463,6 +502,10 @@ export default {
       return Response.json({
         operations: ORDER_MUTATION_OPERATIONS,
         seenOrderRequests,
+        listTxCount: listTxRes.body.length,
+        txDetailId: txDetail.transactionId,
+        txDetailAmount: txDetail.amount,
+        exportEn: exportRes.messages?.en,
         standaloneFailed,
         boundFailed,
         safeFailed,
@@ -628,9 +671,17 @@ export default {
       safeFailed: boolean;
       safeUnknown: boolean;
       statuses: string[];
+      listTxCount: number;
+      txDetailId: string;
+      txDetailAmount: number;
+      exportEn: string;
     };
 
     expect(data.operations).toEqual(['REFUND', 'VOID', 'CAPTURE', 'REVERSAL']);
+    expect(data.listTxCount).toBe(1);
+    expect(data.txDetailId).toBe('TX-WRK-1');
+    expect(data.txDetailAmount).toBe(250);
+    expect(data.exportEn).toBe('Export queued');
     expect(data.standaloneFailed).toEqual(data.boundFailed);
     expect(data.standaloneFailed.outcome).toBe('confirmed_failed');
     expect(data.standaloneFailed.safeToRetry).toBe(true);
@@ -643,6 +694,24 @@ export default {
       {
         method: 'GET',
         url: 'https://test-api.kashier.io/v3/payment/orders?search=ORD-WRK',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/aggregator/transactions?limit=5&page=1',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/aggregator/transactions/TX-WRK-1',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/export?status=CAPTURED',
         auth: 'ksk_test_workerd_orders_secret',
         hasIdempotencyKey: false,
       },

@@ -310,6 +310,78 @@ describe('Order & transaction fail-closed reconciliation helpers (AD-22)', () =>
       isTerminal: false,
       isReconciled: false,
     });
+
+    const nonArrayTxs = evaluate({
+      status: 'FAILED',
+      reconcilation: 'OK',
+      // biome-ignore lint/suspicious/noExplicitAny: intentional non-array transactions test
+      transactions: { operation: 'pay', status: 'SUCCESS' } as any,
+    });
+    expect(nonArrayTxs).toMatchObject({
+      outcome: 'ambiguous',
+      safeToRetry: false,
+      isPaid: false,
+      isTerminal: false,
+      isReconciled: false,
+    });
+
+    const nonArrayPaid = evaluate({
+      status: 'CAPTURED',
+      reconcilation: 'OK',
+      // biome-ignore lint/suspicious/noExplicitAny: intentional non-array transactions on paid order
+      transactions: { operation: 'pay', status: 'SUCCESS' } as any,
+    });
+    expect(nonArrayPaid).toMatchObject({
+      outcome: 'ambiguous',
+      safeToRetry: false,
+      isPaid: false,
+      isTerminal: false,
+      isReconciled: false,
+    });
+
+    const missingChildStatus = evaluate({
+      status: 'FAILED',
+      reconcilation: 'OK',
+      transactions: [{ operation: 'pay', reconcilation: 'OK' }],
+    });
+    expect(missingChildStatus).toMatchObject({
+      outcome: 'ambiguous',
+      safeToRetry: false,
+      isPaid: false,
+      isTerminal: false,
+      isReconciled: false,
+    });
+
+    for (const childRecon of ['Pending', 'NA', undefined] as const) {
+      const unreconciledChild = evaluate({
+        status: 'FAILED',
+        reconcilation: 'OK',
+        transactions: [{ operation: 'pay', status: 'FAILURE', reconcilation: childRecon }],
+      });
+      expect(unreconciledChild).toMatchObject({
+        outcome: 'ambiguous',
+        safeToRetry: false,
+        isPaid: false,
+        isTerminal: false,
+        isReconciled: false,
+      });
+    }
+
+    for (const mismatchVariant of ['FAILED', 'NOT_EXISTS'] as const) {
+      const paidMismatch = evaluate({
+        status: 'CAPTURED',
+        reconcilation: mismatchVariant,
+        transactions: [],
+      });
+      expect(paidMismatch).toMatchObject({
+        outcome: 'ambiguous',
+        safeToRetry: false,
+        isPaid: false,
+        isTerminal: false,
+        isReconciled: false,
+        reconcilation: mismatchVariant,
+      });
+    }
   });
 
   it('Case 10: returns confirmed_failed (safeToRetry: true) only for reconciled failures, excluding 3DS pre-steps', () => {
@@ -320,7 +392,8 @@ describe('Order & transaction fail-closed reconciliation helpers (AD-22)', () =>
         status,
         transactions: [
           { operation: '3DSecure_Verify', status: 'SUCCESS', reconcilation: 'NA' },
-          { operation: 'AUTHENTICATE_PAYER', status: 'SUCCESS', reconcilation: 'NA' },
+          { operation: 'AUTHENTICATE_PAYER', status: 'PENDING', reconcilation: 'NA' },
+          { operation: '3dsecure_process_acs_result', status: 'SUCCESS', reconcilation: 'NA' },
           {
             operation: 'pay',
             status: 'FAILURE',

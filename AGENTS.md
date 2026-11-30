@@ -29,6 +29,7 @@ Concise, binding standards distilled from Epics 01–02 for all work in this rep
 - Always read `docs/decisions/adr-*.md` before designing or implementing endpoints:
   - `docs/decisions/adr-sandbox-probe-wire-contracts.md` (`OQ-1`–`OQ-5`: string `connectedAccount`, required `customer`, raw `merchantRedirect`, `VOID` → `PUT fep/v3/orders/{orderId}`, `REVERSAL` → `PUT api/v3/payment/reversal/{orderId}`, `/v3/cards/*` `Kashier-Hash` auth).
   - `docs/decisions/adr-sessions-list-wire-contract.md` (`OQ-E02-1`: live `GET /v3/payment/sessions` `{ message, data, pagination, stats }` envelope, summarized list items, optional `method`/`paymentChannel` on `CREATED` status).
+  - `docs/decisions/adr-orders-live-wire-contracts.md` (`OQ-E03-1`–`OQ-E03-4`: live `GET /v3/payment/orders` 3DS pre-step `3dsecure_process_acs_result` & `"Pending"` `reconcilation`, `GET /v2/aggregator/transactions[/{id}]` top-level `pagination` & `body.amount`, `GET /v3/payment/export` HTTP `200` JSON ack, and `PUT api/v3/payment/reversal/{orderId}` `{ apiOperation: 'REVERSAL', reason }` acceptance).
 - Follow explicit per-operation `host: 'api' | 'fep'` and `auth` metadata (`Authorization` sends raw `secretKey` with **no** `Bearer ` prefix); mutations default to `0` retries and never emit fabricated `Idempotency-Key` headers.
 - Preserve exact Kashier wire keys, typos (`reconcilation`, `minimunInstallmentAmount`), and `"NA"` sentinels on raw types; expose ergonomic interpretation via explicit companion helpers (`AD-5`). Never throw on HTTP `200` business-level outcomes.
 

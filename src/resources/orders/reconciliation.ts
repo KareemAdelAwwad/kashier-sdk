@@ -5,9 +5,10 @@ import type { OrderReconciliationAssessment, OrderReconciliationInput } from './
 const NON_PAYMENT_PRESTEP_OPERATIONS: ReadonlySet<string> = new Set([
   '3dsecure_verify',
   'authenticate_payer',
+  '3dsecure_process_acs_result',
 ]);
 
-const MISMATCH_RECONCILIATIONS: ReadonlySet<string> = new Set(['Failed', 'Not_Exists']);
+const MISMATCH_RECONCILIATIONS: ReadonlySet<string> = new Set(['failed', 'not_exists']);
 
 const NON_TERMINAL_STATUSES: ReadonlySet<string> = new Set(['INITIATED', 'PENDING', 'UNKNOWN']);
 
@@ -33,6 +34,10 @@ function normalizeReconcilation(value: unknown): ReconciliationStatus | (string 
   return trimmed.length > 0 ? (trimmed as ReconciliationStatus | (string & {})) : undefined;
 }
 
+function isMismatchReconcilation(value: string | undefined): boolean {
+  return value !== undefined && MISMATCH_RECONCILIATIONS.has(value.toLowerCase());
+}
+
 function isNonPaymentPrestep(tx: Record<string, unknown>): boolean {
   return (
     typeof tx.operation === 'string' &&
@@ -47,8 +52,9 @@ function isNonPaymentPrestep(tx: Record<string, unknown>): boolean {
  * `safeToRetry: true` ONLY when the order/transaction status is in
  * `{'FAILED', 'FAILURE', 'REJECTED', 'EXPIRED'}`, effective single-`i` `reconcilation === 'OK'`,
  * there is no reconciliation mismatch (`'Failed'` / `'Not_Exists'`), and zero financial
- * transactions (excluding case-insensitive 3DS pre-steps `3dsecure_verify` and
- * `authenticate_payer`) indicate a paid, ambiguous, or non-failed attempt.
+ * transactions (excluding case-insensitive 3DS pre-steps `3dsecure_verify`,
+ * `authenticate_payer`, and `3dsecure_process_acs_result`) indicate a paid, ambiguous,
+ * missing-status, or non-failed attempt.
  */
 export function getReconciliationStatus(
   input: OrderReconciliationInput,
@@ -103,15 +109,16 @@ export function getReconciliationStatus(
     }
   }
 
-  let mismatchValue: ReconciliationStatus | (string & {}) | undefined =
-    topReconcilation !== undefined && MISMATCH_RECONCILIATIONS.has(topReconcilation)
-      ? topReconcilation
-      : undefined;
+  let mismatchValue: ReconciliationStatus | (string & {}) | undefined = isMismatchReconcilation(
+    topReconcilation,
+  )
+    ? topReconcilation
+    : undefined;
 
   if (mismatchValue === undefined) {
     for (const tx of financialTxs) {
       const txRecon = normalizeReconcilation(tx.reconcilation);
-      if (txRecon !== undefined && MISMATCH_RECONCILIATIONS.has(txRecon)) {
+      if (isMismatchReconcilation(txRecon)) {
         mismatchValue = txRecon;
         break;
       }
@@ -123,18 +130,33 @@ export function getReconciliationStatus(
   let effectiveReconcilation: ReconciliationStatus | (string & {}) | undefined;
   if (hasMismatch) {
     effectiveReconcilation = mismatchValue;
-  } else if (topReconcilation !== undefined) {
-    effectiveReconcilation = topReconcilation;
   } else if (financialTxs.length > 0) {
     const txRecons = financialTxs.map((tx) => normalizeReconcilation(tx.reconcilation));
-    effectiveReconcilation = txRecons.every((recon) => recon === 'OK')
-      ? 'OK'
-      : txRecons.find((recon) => recon !== 'OK');
+    if (topReconcilation === undefined || topReconcilation === 'OK') {
+      effectiveReconcilation = txRecons.every((recon) => recon === 'OK')
+        ? 'OK'
+        : txRecons.find((recon) => recon !== 'OK');
+    } else {
+      effectiveReconcilation = topReconcilation;
+    }
   } else {
-    effectiveReconcilation = undefined;
+    effectiveReconcilation = topReconcilation;
   }
 
   const isReconciled = effectiveReconcilation === 'OK';
+
+  if (hasInvalidTransactions) {
+    return {
+      outcome: 'ambiguous',
+      safeToRetry: false,
+      isPaid: false,
+      isTerminal: false,
+      isReconciled: false,
+      status,
+      reconcilation: effectiveReconcilation,
+      reason: `Status '${status}' contains malformed transactions entries; failing closed.`,
+    };
+  }
 
   if (NON_TERMINAL_STATUSES.has(status)) {
     return {
@@ -228,19 +250,6 @@ export function getReconciliationStatus(
   }
 
   if (FAILED_STATUSES.has(status)) {
-    if (hasInvalidTransactions) {
-      return {
-        outcome: 'ambiguous',
-        safeToRetry: false,
-        isPaid: false,
-        isTerminal: false,
-        isReconciled: false,
-        status,
-        reconcilation: effectiveReconcilation,
-        reason: `Failed status '${status}' contains malformed transactions entries; failing closed.`,
-      };
-    }
-
     if (hasMismatch) {
       return {
         outcome: 'ambiguous',
@@ -255,20 +264,18 @@ export function getReconciliationStatus(
     }
 
     for (const tx of financialTxs) {
-      if (tx.status !== undefined) {
-        const txStatus = typeof tx.status === 'string' ? tx.status.trim() : '';
-        if (!FAILED_STATUSES.has(txStatus)) {
-          return {
-            outcome: 'ambiguous',
-            safeToRetry: false,
-            isPaid: false,
-            isTerminal: false,
-            isReconciled: false,
-            status,
-            reconcilation: effectiveReconcilation,
-            reason: `Failed status '${status}' contains non-failed financial transaction status '${txStatus || 'invalid'}'.`,
-          };
-        }
+      const txStatus = typeof tx.status === 'string' ? tx.status.trim() : '';
+      if (!FAILED_STATUSES.has(txStatus)) {
+        return {
+          outcome: 'ambiguous',
+          safeToRetry: false,
+          isPaid: false,
+          isTerminal: false,
+          isReconciled: false,
+          status,
+          reconcilation: effectiveReconcilation,
+          reason: `Failed status '${status}' contains non-failed or missing financial transaction status '${txStatus || 'missing'}'.`,
+        };
       }
     }
 

@@ -15,6 +15,7 @@ dependencies:
   empirical_fixtures:
     - "../../../../../test/contract/fixtures/oq-5-order-mutations.json"
     - "../../../../../test/contract/fixtures/probe-summary.json"
+    - "../../../../../test/contract/fixtures/oq-e03-orders-wire-contracts.json"
   shared_common_types_reused_verbatim:
     source: "src/types/common.ts"
     symbols:
@@ -37,10 +38,13 @@ module_layout:
     - path: "src/resources/orders/reconciliation.ts"
       responsibility: "Pure synchronous, zero-I/O companion helpers (getReconciliationStatus, isSafeToRetry) implementing the fail-closed reconciliation truth matrix."
       imports: ["./types", "../../core/errors (isPlainRecord)", "../../types/common"]
+    - path: "src/resources/orders/validation.ts"
+      responsibility: "Pure pre-flight input validation and query/body serialization helpers for order reads, transaction reads/export, and OQ-5 lifecycle mutations."
+      imports: ["../../core/errors", "./types"]
     - path: "src/resources/orders/index.ts"
-      responsibility: "Internal createOrdersResource(http, credentials) factory (never re-exported from src/index.ts), pre-flight input validation and query/body serialization, HttpClient wiring, frozen Object.freeze<OrdersResource> facade, and barrel re-exports from ./types and ./reconciliation."
-      imports: ["../../core/errors", "../../core/http", "../../core/types", "./reconciliation", "./types"]
-  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/orders/index.ts -> {types.ts, reconciliation.ts} -> src/core/* + src/types/common.ts"
+      responsibility: "Internal createOrdersResource(http, credentials) factory (never re-exported from src/index.ts), HttpClient wiring, frozen Object.freeze<OrdersResource> facade, and barrel re-exports from ./types and ./reconciliation."
+      imports: ["../../core/errors", "../../core/http", "../../core/types", "./reconciliation", "./types", "./validation"]
+  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/orders/index.ts -> {validation.ts, reconciliation.ts, types.ts} -> src/core/* + src/types/common.ts"
   file_size_target: "<= ~500 lines per source file"
 
 public_exports_delta:
@@ -324,8 +328,8 @@ reconciliation_helpers:
   exported_from: ["kashier-sdk (root)", "client.orders"]
   pure_synchronous: true
   non_payment_prestep_operations:
-    case_insensitive_names: ["3dsecure_verify", "authenticate_payer"]
-    rule: "3DS pre-step transactions carry status: 'SUCCESS' and reconcilation: 'NA' on normal card orders and are excluded when selecting financial transactions or checking for paid/ambiguous payment attempts."
+    case_insensitive_names: ["3dsecure_verify", "authenticate_payer", "3dsecure_process_acs_result"]
+    rule: "3DS pre-step transactions carry status: 'SUCCESS' or 'PENDING' and reconcilation: 'NA' on normal card orders and are excluded when selecting financial transactions or checking for paid/ambiguous payment attempts."
   standalone_exports:
     getReconciliationStatus:
       signature: "(input: OrderReconciliationInput) => OrderReconciliationAssessment"
@@ -553,6 +557,7 @@ domain_types:
     fields:
       transactionId: "string | undefined"
       method: "string | undefined"
+      amount: "number | string | undefined"
       currency: "ChargeCurrency | (string & {}) | undefined"
       paymentChannel: "string | undefined"
       status: "string | undefined"
@@ -636,18 +641,26 @@ domain_types:
 
 unprobed_live_observations:
   - id: "OQ-E03-1"
+    status: "resolved"
+    resolved_by: "docs/decisions/adr-orders-live-wire-contracts.md"
+    fixture: "test/contract/fixtures/oq-e03-orders-wire-contracts.json"
     endpoint: "GET api/v3/payment/orders"
-    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
-    questions: "Confirm live empty-match data shape ([] vs omitted), exact pagination fields (total/page/limit/pages/lastPage), and field-level 'NA' sentinels on test-api.kashier.io."
+    resolution: "Confirmed HTTP 200 { status, message, data: [], pagination: { total, page, limit, pages } } (no lastPage), page/limit enforcement, top-level reconcilation omission with child transactions[] carrying single-i reconcilation ('NA' on 3DS pre-steps including 3dsecure_process_acs_result, 'Pending' on unsettled pay rows) and two-i merchantWebhookReconciliation: 'NA'."
   - id: "OQ-E03-2"
+    status: "resolved"
+    resolved_by: "docs/decisions/adr-orders-live-wire-contracts.md"
+    fixture: "test/contract/fixtures/oq-e03-orders-wire-contracts.json"
     endpoint: "GET api/v2/aggregator/transactions and GET api/v2/aggregator/transactions/{transactionId}"
-    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
-    questions: "Confirm whether live list response places pagination at top level ({ body: TransactionRecord[], pagination, message }) vs nested inside body, numeric vs string amount fields, and single-record { body, message } wrapping + 404 error envelope."
+    resolution: "Confirmed top-level pagination ({ body: TransactionRecord[], pagination: { total, page, limit, pages, lastPage }, message }, default limit 25), numeric amount/totalCapturedAmount/totalRefundedAmount with string totalAuthorizedAmount, single-record { body, message } unwrap (with body.amount), and HTTP 404 { error, message } normalized to KashierNotFoundError."
   - id: "OQ-E03-3"
+    status: "resolved"
+    resolved_by: "docs/decisions/adr-orders-live-wire-contracts.md"
+    fixture: "test/contract/fixtures/oq-e03-orders-wire-contracts.json"
     endpoint: "GET api/v3/payment/export"
-    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
-    questions: "Confirm live test-mode response shape ({ messages: { en, ar } } JSON async ack vs test-mode gating) and whether status/startDate/endDate are all optional."
+    resolution: "Confirmed HTTP 200 JSON async email acknowledgement ({ messages: { en, ar } }) in test mode (not 403-gated) for both omitted and supplied status/startDate/endDate query params."
   - id: "OQ-E03-4"
+    status: "resolved"
+    resolved_by: "docs/decisions/adr-orders-live-wire-contracts.md"
+    fixture: "test/contract/fixtures/oq-e03-orders-wire-contracts.json"
     endpoint: "PUT api/v3/payment/reversal/{orderId}"
-    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
-    questions: "Confirm that sending { apiOperation: 'REVERSAL', reason } (matching OpenAPI ReversalRequest) still reaches order lookup (HTTP 404 Order not found, not HTTP 400) on test-api.kashier.io."
+    resolution: "Confirmed { apiOperation: 'REVERSAL', reason } reaches order lookup (HTTP 404 Order not found, normalized to KashierNotFoundError) rather than HTTP 400."

@@ -14,7 +14,13 @@ interface CapturedRequest {
 
 function createMockClient(
   handler: (req: CapturedRequest, attempt: number) => Response | Promise<Response>,
-  opts?: { mode?: 'test' | 'live'; maxRetries?: number; secretKey?: string },
+  opts?: {
+    mode?: 'test' | 'live';
+    maxRetries?: number;
+    secretKey?: string;
+    paymentApiKey?: string;
+    transferApiKey?: string;
+  },
 ) {
   const captured: CapturedRequest[] = [];
   const fetchMock = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -31,7 +37,8 @@ function createMockClient(
   const client = new Kashier({
     merchantId: 'MID-ORDERS-UNIT',
     secretKey: opts?.secretKey ?? 'ksk_test_orders_unit_secret_123',
-    paymentApiKey: 'orders-unit-pay-key',
+    paymentApiKey: opts?.paymentApiKey ?? 'orders-unit-pay-key',
+    ...(opts?.transferApiKey !== undefined ? { transferApiKey: opts.transferApiKey } : {}),
     mode: opts?.mode ?? 'test',
     maxRetries: opts?.maxRetries ?? 2,
     fetch: fetchMock,
@@ -247,6 +254,14 @@ describe('OrdersResource read & export unit tests', () => {
       expect(url.searchParams.get('amountFrom')).toBe('0');
       expect(url.searchParams.get('amountTo')).toBe('500.5');
       expect(url.searchParams.has('extra')).toBe(false);
+
+      await client.orders.listTransactions({
+        amountFrom: '  10.50  ',
+        amountTo: ' 250 ',
+      });
+      const strUrl = new URL(captured[1]?.url ?? '');
+      expect(strUrl.searchParams.get('amountFrom')).toBe('10.50');
+      expect(strUrl.searchParams.get('amountTo')).toBe('250');
     });
 
     it('rejects invalid listTransactions params pre-flight with KashierConfigError', async () => {
@@ -263,6 +278,11 @@ describe('OrdersResource read & export unit tests', () => {
         { amountFrom: Number.NaN },
         { amountTo: Number.POSITIVE_INFINITY },
         { amountTo: '   ' },
+        { amountFrom: '-50' },
+        { amountFrom: 'abc' },
+        { amountTo: 'NaN' },
+        { amountFrom: 500, amountTo: 100 },
+        { amountFrom: '500', amountTo: '100' },
         { currency: '  ' },
         { status: '' },
         { method: '   ' },
@@ -318,6 +338,8 @@ describe('OrdersResource read & export unit tests', () => {
 
     it('throws KashierApiError(200) with scrubbed rawBody when response lacks plain-object body', async () => {
       const secret = 'ksk_test_leak_guard_secret_xyz';
+      const payKey = 'non_ksk_pay_key_sentinel_999';
+      const transferKey = 'non_ksk_transfer_key_sentinel_888';
       const { client } = createMockClient(
         () =>
           new Response(
@@ -325,10 +347,12 @@ describe('OrdersResource read & export unit tests', () => {
               message: 'Unexpected shape',
               body: null,
               leakedSecret: secret,
+              leakedPayKey: payKey,
+              leakedTransferKey: transferKey,
             }),
             { status: 200, headers: { 'content-type': 'application/json' } },
           ),
-        { secretKey: secret },
+        { secretKey: secret, paymentApiKey: payKey, transferApiKey: transferKey },
       );
 
       let caught: unknown;
@@ -342,8 +366,29 @@ describe('OrdersResource read & export unit tests', () => {
       const apiErr = caught as KashierApiError;
       expect(apiErr.httpStatus).toBe(200);
       expect(apiErr.endpoint).toBe('GET /v2/aggregator/transactions/TX-MALFORMED');
-      expect(JSON.stringify(apiErr.rawBody)).not.toContain(secret);
-      expect(JSON.stringify(apiErr.toJSON())).not.toContain(secret);
+      const rawJson = JSON.stringify(apiErr.rawBody);
+      const errJson = JSON.stringify(apiErr.toJSON());
+      for (const token of [secret, payKey, transferKey]) {
+        expect(rawJson).not.toContain(token);
+        expect(errJson).not.toContain(token);
+      }
+    });
+
+    it('accepts same-day date-only startDate with timezone-naive endDate consistently across timezones', async () => {
+      const { client, captured } = createMockClient(
+        () =>
+          new Response(JSON.stringify({ status: 'SUCCESS', data: [] }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          }),
+      );
+
+      await client.orders.search({
+        search: 'ORD-TZ',
+        startDate: '2026-11-01',
+        endDate: '2026-11-01T00:00:00',
+      });
+      expect(captured).toHaveLength(1);
     });
   });
 

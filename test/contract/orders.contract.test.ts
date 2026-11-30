@@ -554,6 +554,8 @@ describe('Orders OQ-E03-1..OQ-E03-4 live wire fixture replay (AD-5 / OKR-3)', ()
       safeToRetry: false,
       isPaid: true,
       isTerminal: true,
+      isReconciled: false,
+      reconcilation: 'Pending',
     });
     expect(isSafeToRetry(liveOrder)).toBe(false);
 

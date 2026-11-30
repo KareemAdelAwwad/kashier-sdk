@@ -3,7 +3,7 @@ title: 'Opt-in sandbox orders integration suite and OQ-E03-1 through OQ-E03-4 wi
 type: feature
 ticket: 3
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: 'b62719dec29cd8537a1485046f210c5117e6ed24'
 route: full
 route_source: auto

@@ -3,7 +3,7 @@ title: 'Order lookup, transaction reads and export, and fail-closed reconciliati
 type: feature
 ticket: 1
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: '5523b25eaaeb8e25e7f096b81dd6e1e2ca7f2726'
 route: full
 route_source: auto

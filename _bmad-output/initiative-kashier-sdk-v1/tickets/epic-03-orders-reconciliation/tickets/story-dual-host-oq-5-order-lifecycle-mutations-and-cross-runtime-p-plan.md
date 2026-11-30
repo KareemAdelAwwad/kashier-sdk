@@ -3,7 +3,7 @@ title: 'Dual-host OQ-5 order lifecycle mutations and cross-runtime package gates
 type: feature
 ticket: 2
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: 'e127e9b7d30c3e01d08e396e115eee189ead9374'
 route: full
 route_source: auto

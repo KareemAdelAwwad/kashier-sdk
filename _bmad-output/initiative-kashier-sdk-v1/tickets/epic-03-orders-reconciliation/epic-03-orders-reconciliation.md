@@ -10,6 +10,7 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
   - _bmad-output/research-kashier-payment-gateway-api/research-kashier-payment-gateway-api.md
   - docs/decisions/adr-sandbox-probe-wire-contracts.md
+  - docs/decisions/adr-orders-live-wire-contracts.md
   - AGENTS.md
 companions:
   - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/arch-epic-orders-reconciliation.md
@@ -17,6 +18,7 @@ companions:
 after:
   - epic-01-core-client
 refined: true
+status: done
 risk: high
 ---
 
@@ -68,7 +70,9 @@ Callers reconcile any Kashier order truthfully — including HTTP `200` declines
 - contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml, sections module_layout, public_exports_delta, client_attachment, orders_resource, reconciliation_helpers, domain_types, unprobed_live_observations
 - research — _bmad-output/research-kashier-payment-gateway-api/research-kashier-payment-gateway-api.md, sections 2.1 (Transactions & Order operations), 5.1 (Order Reconciliation & Mutations), 6.2 (Sandbox & Production Traps), 8.1 (Feature Matrix)
 - decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, section OQ-5
+- decision — docs/decisions/adr-orders-live-wire-contracts.md, sections OQ-E03-1–OQ-E03-4
 - engineering-rules — AGENTS.md, sections 1–6 (Modular Resource Layout, DRY Helpers, Cross-Runtime Invariants, Fixture Hygiene, Wire Fidelity & ADRs, Public API & Verification Gates)
+- retrospective — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/epic-03-orders-reconciliation-retrospective.md
 
 ## Notes
 
@@ -78,3 +82,4 @@ Callers reconcile any Kashier order truthfully — including HTTP `200` declines
 - Note: 2026-11-30 — Handoff items for Winston (`arch-epic-orders-reconciliation`): (1) `AGENTS.md` §1 (distilled from `E02` retrospective `AI-4`) supersedes the Architecture Spine Capability Map's single-file `src/resources/orders.ts` scaffold with focused, acyclic modules under `src/resources/orders/`; (2) lock canonical route choice for `REFUND` and `CAPTURE` (`PUT fep/v3/orders/{orderId}` vs. `PUT api/v3/payment/{refund,capture}/{orderId}` per `OQ-5`); (3) lock exact public method/helper names and signatures (`isSafeToRetry`, `getReconciliationStatus`, standalone exports, `OrdersResource` methods); (4) specify live response/pagination/export wire envelopes for `GET /v3/payment/orders`, `GET /v2/aggregator/transactions[/{id}]`, and `GET /v3/payment/export` (flagging any unprobed live envelope nuances as `OQ-E03-*` observations for the opt-in sandbox story, as done for `OQ-E02-1`); and (5) confirm whether auto-pagination async iterators stay deferred to `v1.1` per Architecture Spine `Explicitly deferred decisions`.
 - Note: 2026-11-30 — Adopted Winston's finalized `arch-epic-orders-reconciliation.md` (`AD-20`–`AD-23`) and `contract.yaml` as companions; zero conflicts with `R1`–`R5` or `C1`–`C6`. Confirmed modular `src/resources/orders/` layout (`AD-20`), canonical `OQ-5` `fep` routing for `REFUND`/`VOID`/`CAPTURE` and `api` routing for `REVERSAL` (`AD-21`), fail-closed `getReconciliationStatus`/`isSafeToRetry` matrix (`AD-22`), strict query whitelisting and `v1.1` auto-pagination deferral (`AD-23`). Non-blocking external wire observations `OQ-E03-1`–`OQ-E03-4` are assigned to the `E03` opt-in sandbox integration story (`R5`) to confirm against `test-api.kashier.io` and record sanitized fixtures in `test/contract/fixtures/`.
 - Decision: 2026-11-30 — Approved 3-story linear split (`1` → `2` → `3`, pinning `1` after `1.1`, `1.2` and `2` after `1`, `1.3`) grouping offline read/reconciliation (`3.1`, `risk: high`) and dual-host `OQ-5` mutations + offline/runtime/packaging gates (`3.2`, `risk: high`) cleanly before the HITL live-sandbox story (`3.3`, `risk: medium`, `OQ-E03-1`–`OQ-E03-4`), keeping `plan_checkpoint = true` on all three entries, and detailing all three Refined Stories at epic inception.
+- Decision: 2026-11-30 — Closed `epic-03-orders-reconciliation` (`status: done`; stories `3.1`, `3.2`, `3.3` marked `done`) after independent Closure validation passed all `R1`–`R5`, `C1`–`C6`, `Done when` criteria, `OQ-E03-1`–`OQ-E03-4` resolution (`docs/decisions/adr-orders-live-wire-contracts.md`, sanitized fixture `test/contract/fixtures/oq-e03-orders-wire-contracts.json`), and retrospective remediations `AI-1`–`AI-4` (`166/166` offline Node/Bun Vitest, `4/4` `workerd`, `4/4` live sandbox + clean skip, `audit:dist`/`attw`/`publint` green, `0` dropped scope; non-blocking `F-04` shared `src/core/validation.ts` deferred before `E05`/`E06`, `F-06` malformed-200 list guards deferred outside `E04` core scope, and auto-pagination/Direct API/settlements deferred to `v1.1`/`v1.2`).

@@ -270,7 +270,7 @@ Cross-epic contracts live in each owning epic's `arch-epic` folder and are popul
 | Core Transport, Auth, Crypto & Error Contracts | Active | `E01` | `../tickets/epic-01-core-client/arch-epic-core-client/contract.yaml` |
 | Payment Sessions v3 & Redirect Verification Contract | Active | `E02` | `../tickets/epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml` |
 | Orders Reconciliation & Lifecycle Mutations Contract | Active | `E03` | `../tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml` |
-| Webhooks Verification & `/v2/webhooks` Management Contract | Planned | `E04` | `../tickets/epic-04-webhooks/arch-epic-webhooks/contract.yaml` |
+| Webhooks Verification & `/v2/webhooks` Management Contract | Active | `E04` | `../tickets/epic-04-webhooks/arch-epic-webhooks/contract.yaml` |
 | Saved Cards & CIT/MIT Recurring Contract | Planned | `E05` | `../tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/contract.yaml` |
 | Payment Links, Customers & Reference Helpers Contract | Planned | `E06` | `../tickets/epic-06-links-customers-reference/arch-epic-links-customers-reference/contract.yaml` |
 
@@ -283,7 +283,7 @@ Cross-epic contracts live in each owning epic's `arch-epic` folder and are popul
 | **E01** | Core Client, Transport & Security Primitives | `src/client.ts`, `src/core/*`, `scripts/probe-sandbox.ts`, build/CI configs | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-6`, `AD-7`, `AD-8`, `AD-9`, `AD-10` |
 | **E02** | Payment Sessions & Checkout | `src/resources/sessions.ts` (includes redirect verifier) | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-5`, `AD-6`, `AD-10` |
 | **E03** | Orders, Reconciliation & Lifecycle Operations | `src/resources/orders/` | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-5`, `AD-7`, `AD-10`, `AD-20` |
-| **E04** | Webhooks Verification & Management | `src/webhooks/*`, `src/resources/webhooks.ts` | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-6`, `AD-9` |
+| **E04** | Webhooks Verification & Management | `src/webhooks/*`, `src/resources/webhooks/` | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-5`, `AD-6`, `AD-7`, `AD-9`, `AD-24`–`AD-28` |
 | **E05** | Saved Cards & Recurring Billing (CIT / MIT) | `src/resources/tokens.ts`, session recurring type extension | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-6`, `AD-7`, `AD-10` |
 | **E06** | Payment Links, Customers & Reference Helpers | `src/resources/payment-links.ts`, `customers.ts`, `reference.ts` | `AD-1`, `AD-2`, `AD-3`, `AD-4`, `AD-5` |
 

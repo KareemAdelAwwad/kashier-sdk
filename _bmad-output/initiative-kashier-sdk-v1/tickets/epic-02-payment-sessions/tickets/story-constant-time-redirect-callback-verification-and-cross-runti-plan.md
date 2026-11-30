@@ -3,7 +3,7 @@ title: 'Constant-time redirect callback verification and cross-runtime package g
 type: feature
 ticket: 2
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '1306a5baa9a4ffb20a7b848cbdabf6504de7f16c'
 route: full
 route_source: auto

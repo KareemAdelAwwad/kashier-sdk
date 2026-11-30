@@ -3,7 +3,7 @@ title: 'Opt-in sandbox session integration suite and OQ-E02-1 list envelope veri
 type: feature
 ticket: 3
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: '43206a20146231e375cce70eec4a57a14aa62bd2'
 route: full
 route_source: auto

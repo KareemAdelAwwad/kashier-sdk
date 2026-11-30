@@ -3,7 +3,7 @@ title: 'Payment Sessions v3 resource and Hosted Checkout iframe event contracts'
 type: feature
 ticket: 1
 created: '2026-11-29'
-status: built
+status: done
 baseline_revision: 'b03d5c75b0088914e4430ae93694dce175007784'
 route: full
 route_source: auto

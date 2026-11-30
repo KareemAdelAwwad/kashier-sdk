@@ -9,12 +9,14 @@ sources:
   - _bmad-output/initiative-kashier-sdk-v1/prd-kashier-sdk-v1/prd-kashier-sdk-v1.md
   - _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md
   - docs/decisions/adr-sandbox-probe-wire-contracts.md
+  - docs/decisions/adr-sessions-list-wire-contract.md
 companions:
   - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/arch-epic-payment-sessions.md
   - _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml
 after:
   - epic-01-core-client
 refined: true
+status: done
 risk: high
 ---
 
@@ -64,6 +66,8 @@ Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verif
 - architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/arch-epic-payment-sessions.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-16–AD-19), Spine impact and deferred, Open questions (OQ-E02-1)
 - contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml, sections public_exports_delta, client_attachment, sessions_resource, domain_types, iframe_post_message, redirect_verification
 - decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-1, OQ-3
+- decision — docs/decisions/adr-sessions-list-wire-contract.md, sections Decision, Evidence
+- retrospective — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-02-payment-sessions/epic-02-payment-sessions-retrospective.md
 
 ## Notes
 
@@ -72,3 +76,4 @@ Backends create and inspect v3 Payment Sessions returning `sessionUrl` and verif
 - Decision: 2026-11-29 — No `prd-epic` needed; Initiative PRD (`E02`, `UJ-1`, `UJ-2`, `OKR-1`, `OKR-3`, `INV-1`–`INV-6`), Architecture Spine (`AD-1`–`AD-6`, `AD-10`), and the `E01` sandbox probe ADR (`OQ-1`, `OQ-3`) already settle all `E02` product behavior, edge cases, and failure paths.
 - Note: 2026-11-29 — Adopted Winston's finalized `arch-epic-payment-sessions.md` (`AD-16`–`AD-19`) and `contract.yaml` as companions; zero conflicts with `R1`–`R5` or `C1`–`C6`. External wire observation `OQ-E02-1` (live `GET /v3/payment/sessions` pagination envelope and `page`/`limit` query acceptance) is assigned to the `E02` opt-in sandbox integration story (`R5`) to confirm against `test-api.kashier.io` and record a sanitized fixture in `test/contract/fixtures/`.
 - Decision: 2026-11-29 — Approved 3-story linear split (`1` → `2` → `3`, pinning `1` after `1.1`, `1.2`, `1.3`) keeping offline Stories 1–2 decoupled from the live-sandbox HITL Story 3, elevating Story 2 to `risk: high` (constant-time redirect verification under `INV-3`/`AD-18`), keeping `plan_checkpoint = true` on all three entries, and detailing all three Refined Stories at epic inception.
+- Decision: 2026-11-30 — Closed `epic-02-payment-sessions` (`status: done`; stories `2.1`, `2.2`, `2.3` marked `done`) after independent Closure validation passed all `R1`–`R5`, `C1`–`C6`, `Done when` criteria, `OQ-E02-1` resolution (`docs/decisions/adr-sessions-list-wire-contract.md`, sanitized fixture `test/contract/fixtures/oq-e02-1-sessions-list.json`), and retrospective remediations `AI-1`–`AI-4` (commits `c9f5c39`, `61f6a79`; `106/106` offline Node/Bun Vitest, `3/3` `workerd`, `5/5` live sandbox + clean skip, `8`-file tarball, `0` `any`/internal leaks). Two non-blocking items remain deferred to `E04`: optional `F-08` defensive edge-case guards and Epic 01's `AI-6` CI/devDep cleanup.

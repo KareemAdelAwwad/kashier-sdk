@@ -8,6 +8,7 @@ import type {
   MerchantCredentials,
   ResolvedClientConfig,
 } from './core/types';
+import { createOrdersResource, type OrdersResource } from './resources/orders';
 import { createSessionsResource, type SessionsResource } from './resources/sessions';
 
 /**
@@ -23,6 +24,7 @@ export class Kashier {
   readonly merchantId: string;
   readonly crypto: KashierBoundCrypto;
   readonly sessions: SessionsResource;
+  readonly orders: OrdersResource;
 
   constructor(config: KashierConfig) {
     const { credentials, clientConfig } = validateConfig(config);
@@ -69,5 +71,6 @@ export class Kashier {
     });
 
     this.sessions = createSessionsResource(this.#http, this.#credentials);
+    this.orders = createOrdersResource(this.#http, this.#credentials);
   }
 }

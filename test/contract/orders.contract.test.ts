@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   getReconciliationStatus,
@@ -6,11 +8,32 @@ import {
   Kashier,
   KashierAuthError,
   KashierNotFoundError,
+  KashierServerError,
+  KashierValidationError,
   normalizeSentinel,
   type SearchOrdersResponse,
   type TransactionDetails,
   type TransactionListResponse,
 } from '../../src/index';
+
+interface Oq5FixtureCase {
+  id: string;
+  method: string;
+  host: 'api' | 'fep';
+  path: string;
+  auth: string;
+  requestBody: Record<string, unknown>;
+  httpStatus: number;
+  errorClass: string;
+  errorMessage: string;
+  responseHeaders: Record<string, string>;
+  responseBody: unknown;
+}
+
+interface Oq5FixtureFile {
+  id: string;
+  cases: Oq5FixtureCase[];
+}
 
 describe('Orders & Transactions offline contract tests (R1–R3)', () => {
   it('preserves raw GET /v3/payment/orders envelope, single-i reconcilation, two-i merchantWebhookReconciliation, and NA sentinels', async () => {
@@ -262,5 +285,192 @@ describe('Orders & Transactions offline contract tests (R1–R3)', () => {
     const errObj = authErr as KashierAuthError;
     expect(errObj.message).not.toContain(secret);
     expect(JSON.stringify(errObj.toJSON())).not.toContain(secret);
+  });
+});
+
+describe('Orders OQ-5 lifecycle mutation contract replay (AD-21 / OKR-3)', () => {
+  const fixturePath = resolve('test/contract/fixtures/oq-5-order-mutations.json');
+  const fixture = JSON.parse(readFileSync(fixturePath, 'utf8')) as Oq5FixtureFile;
+
+  function findCase(id: string): Oq5FixtureCase {
+    const found = fixture.cases.find((c) => c.id === id);
+    if (!found) {
+      throw new Error(`Missing OQ-5 fixture case: ${id}`);
+    }
+    return found;
+  }
+
+  it('replays oq5-fep-refund, oq5-fep-void, oq5-fep-capture-autovoid, and oq5-api-reversal verbatim against recorded sandbox responses', async () => {
+    const orderId = 'PROBE-SDK-NONEXISTENT-ORDER-0000';
+    const secret = 'ksk_test_oq5_contract_secret';
+
+    const replayCases = [
+      {
+        fixtureCase: findCase('oq5-fep-refund'),
+        expectedBody: findCase('oq5-fep-refund').requestBody,
+        invoke: (client: Kashier) =>
+          client.orders.refund(orderId, {
+            amount: 10,
+            targetTransactionId: 'probe-tx-0000',
+            reason: 'sdk-sandbox-probe',
+          }),
+      },
+      {
+        fixtureCase: findCase('oq5-fep-void'),
+        expectedBody: findCase('oq5-fep-void').requestBody,
+        invoke: (client: Kashier) =>
+          client.orders.void(orderId, {
+            amount: 10,
+            reason: 'sdk-sandbox-probe',
+          }),
+      },
+      {
+        fixtureCase: findCase('oq5-fep-capture-autovoid'),
+        expectedBody: findCase('oq5-fep-capture-autovoid').requestBody,
+        invoke: (client: Kashier) =>
+          client.orders.capture(orderId, {
+            amount: 10,
+            autoVoid: true,
+          }),
+      },
+      {
+        fixtureCase: findCase('oq5-api-reversal'),
+        expectedBody: {
+          apiOperation: 'REVERSAL',
+          reason: 'sdk-sandbox-probe',
+        },
+        invoke: (client: Kashier) =>
+          client.orders.reverse(orderId, {
+            reason: 'sdk-sandbox-probe',
+          }),
+      },
+    ];
+
+    for (const { fixtureCase, expectedBody, invoke } of replayCases) {
+      const captured: Array<{ url: string; method: string; headers: Headers; body: unknown }> = [];
+      const expectedOrigin =
+        fixtureCase.host === 'fep' ? 'https://test-fep.kashier.io' : 'https://test-api.kashier.io';
+
+      const client = new Kashier({
+        merchantId: 'MID-OQ5-CONTRACT',
+        secretKey: secret,
+        paymentApiKey: 'oq5-pay-key',
+        mode: 'test',
+        maxRetries: 2,
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+          const url =
+            typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+          captured.push({
+            url,
+            method: init?.method ?? 'GET',
+            headers: new Headers(init?.headers),
+            body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+          });
+          return new Response(JSON.stringify(fixtureCase.responseBody), {
+            status: fixtureCase.httpStatus,
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          });
+        }) as typeof globalThis.fetch,
+      });
+
+      let caught: unknown;
+      try {
+        await invoke(client);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(captured).toHaveLength(1);
+      expect(captured[0]?.method).toBe(fixtureCase.method);
+      expect(captured[0]?.url).toBe(`${expectedOrigin}${fixtureCase.path}`);
+      expect(captured[0]?.headers.get('authorization')).toBe(secret);
+      expect(captured[0]?.headers.has('api-key')).toBe(false);
+      expect(captured[0]?.headers.has('idempotency-key')).toBe(false);
+      expect(captured[0]?.body).toEqual(expectedBody);
+
+      expect(caught).toBeInstanceOf(KashierNotFoundError);
+      const errObj = caught as KashierNotFoundError;
+      expect(errObj.httpStatus).toBe(fixtureCase.httpStatus);
+      expect(errObj.message).toBe(fixtureCase.errorMessage);
+      expect(JSON.stringify(errObj.toJSON())).not.toContain(secret);
+    }
+  });
+
+  it('normalizes 400, 401, 404, and 500 error envelopes on mutations with zero secret leakage', async () => {
+    const secret = 'ksk_test_oq5_error_normalization_secret';
+    const oq5BadRequest = findCase('oq5-fep-reversal');
+    const oq5NotFound = findCase('oq5-fep-refund');
+
+    const errorCases = [
+      {
+        status: oq5BadRequest.httpStatus,
+        body: oq5BadRequest.responseBody,
+        expectedClass: KashierValidationError,
+        expectedMessage: oq5BadRequest.errorMessage,
+        invoke: (client: Kashier) => client.orders.refund('ORD-400', { amount: 10 }),
+      },
+      {
+        status: 401,
+        body: {
+          status: 'FAILURE',
+          messages: { en: `Unauthorized key ${secret}` },
+          error: { cause: 'UNAUTHORIZED' },
+        },
+        expectedClass: KashierAuthError,
+        expectedMessage: 'Unauthorized key [REDACTED]',
+        invoke: (client: Kashier) => client.orders.void('ORD-401'),
+      },
+      {
+        status: oq5NotFound.httpStatus,
+        body: oq5NotFound.responseBody,
+        expectedClass: KashierNotFoundError,
+        expectedMessage: oq5NotFound.errorMessage,
+        invoke: (client: Kashier) => client.orders.capture('ORD-404', { amount: 10 }),
+      },
+      {
+        status: 500,
+        body: {
+          status: 'FAILURE',
+          messages: { en: `Upstream processor crash ${secret}` },
+          Authorization: secret,
+        },
+        expectedClass: KashierServerError,
+        expectedMessage: 'Upstream processor crash [REDACTED]',
+        invoke: (client: Kashier) => client.orders.reverse('ORD-500', { reason: 'pos-undo' }),
+      },
+    ];
+
+    for (const { status, body, expectedClass, expectedMessage, invoke } of errorCases) {
+      let attempts = 0;
+      const client = new Kashier({
+        merchantId: 'MID-OQ5-ERR',
+        secretKey: secret,
+        paymentApiKey: 'oq5-err-pay-key',
+        mode: 'test',
+        maxRetries: 2,
+        fetch: (async () => {
+          attempts += 1;
+          return new Response(JSON.stringify(body), {
+            status,
+            headers: { 'content-type': 'application/json; charset=utf-8' },
+          });
+        }) as unknown as typeof globalThis.fetch,
+      });
+
+      let caught: unknown;
+      try {
+        await invoke(client);
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(attempts).toBe(1);
+      expect(caught).toBeInstanceOf(expectedClass);
+      const errObj = caught as InstanceType<typeof expectedClass>;
+      expect(errObj.httpStatus).toBe(status);
+      expect(errObj.message).toBe(expectedMessage);
+      expect(errObj.message).not.toContain(secret);
+      expect(JSON.stringify(errObj.toJSON())).not.toContain(secret);
+    }
   });
 });

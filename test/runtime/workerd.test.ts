@@ -46,7 +46,10 @@ describe('Cloudflare Workers (workerd) runtime smoke suite', () => {
 import {
   Kashier,
   createOrderHash,
+  getReconciliationStatus,
   hmacSha256Hex,
+  isSafeToRetry,
+  ORDER_MUTATION_OPERATIONS,
   verifyHmacSha256Hex,
   verifyRedirectSignature,
   parseRedirectParams,
@@ -379,6 +382,95 @@ export default {
       });
     }
 
+    if (url.pathname === '/smoke-orders') {
+      const seenOrderRequests = [];
+      const orderFetch = async (input, init) => {
+        const reqUrl = String(input);
+        const h = init.headers;
+        seenOrderRequests.push({
+          method: init.method ?? 'GET',
+          url: reqUrl,
+          auth: h.get('authorization') ?? '',
+          hasIdempotencyKey: h.has('idempotency-key'),
+          body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
+        });
+
+        if (reqUrl.includes('/v3/payment/orders')) {
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              data: [
+                {
+                  merchantOrderId: 'ORD-WRK-FAIL',
+                  orderId: 'NA',
+                  status: 'FAILED',
+                  transactions: [
+                    { operation: '3dsecure_verify', status: 'SUCCESS', reconcilation: 'NA' },
+                    { operation: 'pay', status: 'FAILURE', reconcilation: 'OK' },
+                  ],
+                },
+                {
+                  merchantOrderId: 'ORD-WRK-UNK',
+                  orderId: 'KASH-WRK-UNK',
+                  status: 'UNKNOWN',
+                  reconcilation: 'NA',
+                  transactions: [],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+
+        return new Response(
+          JSON.stringify({
+            status: 'SUCCESS',
+            response: { status: 'SUCCESS' },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      };
+
+      const client = new Kashier({
+        merchantId: 'mid-workerd-orders',
+        secretKey: 'ksk_test_workerd_orders_secret',
+        paymentApiKey: 'workerd_orders_pay_key',
+        mode: 'test',
+        fetch: orderFetch,
+      });
+
+      const searchRes = await client.orders.search({ search: 'ORD-WRK' });
+      const failedOrder = searchRes.data[0];
+      const unknownOrder = searchRes.data[1];
+
+      const standaloneFailed = getReconciliationStatus(failedOrder);
+      const boundFailed = client.orders.getReconciliationStatus(failedOrder);
+      const safeFailed = isSafeToRetry(failedOrder);
+      const safeUnknown = client.orders.isSafeToRetry(unknownOrder);
+
+      const refundRes = await client.orders.refund('ORD-WRK-1', {
+        amount: 25,
+        targetTransactionId: 'TX-WRK-1',
+        reason: 'workerd-refund',
+      });
+      const voidRes = await client.orders.void('ORD-WRK-1', { reason: 'workerd-void' });
+      const captureRes = await client.orders.capture('ORD-WRK-1', {
+        amount: 10,
+        autoVoid: true,
+      });
+      const reverseRes = await client.orders.reverse('ORD-WRK-1', { reason: 'workerd-pos' });
+
+      return Response.json({
+        operations: ORDER_MUTATION_OPERATIONS,
+        seenOrderRequests,
+        standaloneFailed,
+        boundFailed,
+        safeFailed,
+        safeUnknown,
+        statuses: [refundRes.status, voidRes.status, captureRes.status, reverseRes.status],
+      });
+    }
+
     return new Response('Not Found', { status: 404 });
   },
 };
@@ -516,5 +608,87 @@ export default {
     expect(data.tamperedErrorCode).toBe('SIGNATURE_MISMATCH');
     expect(data.tamperedLeakedKey).toBe(false);
     expect(data.missingErrorCode).toBe('MISSING_SIGNATURE');
+  });
+
+  it('executes client.orders reads, OQ-5 mutations, and reconciliation helpers inside workerd from compiled dist/index.mjs', async () => {
+    const res = await mf.dispatchFetch('http://localhost/smoke-orders');
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as {
+      operations: string[];
+      seenOrderRequests: Array<{
+        method: string;
+        url: string;
+        auth: string;
+        hasIdempotencyKey: boolean;
+        body?: Record<string, unknown>;
+      }>;
+      standaloneFailed: { outcome: string; safeToRetry: boolean; isReconciled: boolean };
+      boundFailed: { outcome: string; safeToRetry: boolean; isReconciled: boolean };
+      safeFailed: boolean;
+      safeUnknown: boolean;
+      statuses: string[];
+    };
+
+    expect(data.operations).toEqual(['REFUND', 'VOID', 'CAPTURE', 'REVERSAL']);
+    expect(data.standaloneFailed).toEqual(data.boundFailed);
+    expect(data.standaloneFailed.outcome).toBe('confirmed_failed');
+    expect(data.standaloneFailed.safeToRetry).toBe(true);
+    expect(data.standaloneFailed.isReconciled).toBe(true);
+    expect(data.safeFailed).toBe(true);
+    expect(data.safeUnknown).toBe(false);
+    expect(data.statuses).toEqual(['SUCCESS', 'SUCCESS', 'SUCCESS', 'SUCCESS']);
+
+    expect(data.seenOrderRequests).toEqual([
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/orders?search=ORD-WRK',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'PUT',
+        url: 'https://test-fep.kashier.io/v3/orders/ORD-WRK-1',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+        body: {
+          apiOperation: 'REFUND',
+          reason: 'workerd-refund',
+          transaction: { amount: 25, targetTransactionId: 'TX-WRK-1' },
+        },
+      },
+      {
+        method: 'PUT',
+        url: 'https://test-fep.kashier.io/v3/orders/ORD-WRK-1',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+        body: {
+          apiOperation: 'VOID',
+          reason: 'workerd-void',
+          transaction: {},
+        },
+      },
+      {
+        method: 'PUT',
+        url: 'https://test-fep.kashier.io/v3/orders/ORD-WRK-1',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+        body: {
+          apiOperation: 'CAPTURE',
+          transaction: { amount: 10 },
+          autoVoid: true,
+        },
+      },
+      {
+        method: 'PUT',
+        url: 'https://test-api.kashier.io/v3/payment/reversal/ORD-WRK-1',
+        auth: 'ksk_test_workerd_orders_secret',
+        hasIdempotencyKey: false,
+        body: {
+          apiOperation: 'REVERSAL',
+          reason: 'workerd-pos',
+        },
+      },
+    ]);
   });
 });

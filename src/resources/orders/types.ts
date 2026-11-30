@@ -63,6 +63,21 @@ export type ReconciledTransactionStatus =
 export const RECONCILIATION_STATUSES = Object.freeze(['OK', 'NA', 'Failed', 'Not_Exists'] as const);
 
 /**
+ * Canonical `apiOperation` values injected by Kashier order lifecycle mutations (`AD-21`, `OQ-5`).
+ */
+export const ORDER_MUTATION_OPERATIONS = Object.freeze([
+  'REFUND',
+  'VOID',
+  'CAPTURE',
+  'REVERSAL',
+] as const);
+
+/**
+ * Order lifecycle mutation operation discriminator.
+ */
+export type OrderMutationOperation = 'REFUND' | 'VOID' | 'CAPTURE' | 'REVERSAL';
+
+/**
  * Bilingual message object returned across Kashier v2/v3 endpoints.
  */
 export interface LocalizedMessage {
@@ -381,6 +396,82 @@ export interface OrderReconciliationAssessment {
 }
 
 /**
+ * Parameters for `client.orders.refund()` (`PUT fep/v3/orders/{orderId}`).
+ * Omit `amount` for a full refund; supply `amount` for a partial refund.
+ */
+export interface RefundOrderParams {
+  readonly amount?: number | undefined;
+  readonly targetTransactionId?: string | undefined;
+  readonly reason?: string | undefined;
+}
+
+/**
+ * Parameters for `client.orders.void()` (`PUT fep/v3/orders/{orderId}`).
+ * Covers both pre-settlement cancellation and authorization hold release.
+ */
+export interface VoidOrderParams {
+  readonly amount?: number | undefined;
+  readonly targetTransactionId?: string | undefined;
+  readonly reason?: string | undefined;
+}
+
+/**
+ * Parameters for `client.orders.capture()` (`PUT fep/v3/orders/{orderId}`).
+ * Set `autoVoid: true` on partial captures to release the remaining authorization hold.
+ */
+export interface CaptureOrderParams {
+  readonly amount?: number | undefined;
+  readonly autoVoid?: boolean | undefined;
+}
+
+/**
+ * Parameters for `client.orders.reverse()` (`PUT api/v3/payment/reversal/{orderId}`).
+ * Applicable strictly to POS (card-present) and BNPL transactions.
+ */
+export interface ReverseOrderParams {
+  readonly reason?: string | undefined;
+}
+
+/**
+ * Nested response payload returned inside `OrderOperationResult.response`.
+ */
+export interface OrderOperationResponsePayload {
+  readonly status?: string | undefined;
+  readonly result?: string | undefined;
+  readonly apiOperation?: OrderMutationOperation | (string & {}) | undefined;
+  readonly operation?: string | undefined;
+  readonly gatewayCode?: string | undefined;
+  readonly gatewayMessage?: string | undefined;
+  readonly transactionResponseCode?: string | undefined;
+  readonly transactionResponseMessage?: LocalizedMessage | undefined;
+  readonly transactionId?: string | undefined;
+  readonly orderId?: string | undefined;
+  readonly merchantOrderId?: string | number | undefined;
+  readonly orderReference?: string | undefined;
+  readonly amount?: number | string | undefined;
+  readonly currency?: ChargeCurrency | (string & {}) | undefined;
+  readonly transactionDate?: string | undefined;
+  readonly settlementDate?: string | NotApplicableSentinel | undefined;
+  readonly creationDate?: string | undefined;
+  readonly totalAuthorizedAmount?: number | string | undefined;
+  readonly totalCapturedAmount?: number | string | undefined;
+  readonly totalRefundedAmount?: number | string | undefined;
+  readonly [key: string]: unknown;
+}
+
+/**
+ * Raw-faithful response returned by order lifecycle mutations (`refund`, `void`, `capture`, `reverse`).
+ * HTTP `200` business outcomes (including `FAILURE` or `PENDING`) return without throwing (`AD-4`).
+ */
+export interface OrderOperationResult {
+  readonly response?: OrderOperationResponsePayload | undefined;
+  readonly transactionId?: string | undefined;
+  readonly messages?: LocalizedMessage | undefined;
+  readonly status?: string | undefined;
+  readonly [key: string]: unknown;
+}
+
+/**
  * Public Orders & Reconciliation resource facade attached to `Kashier.orders`.
  */
 export interface OrdersResource {
@@ -394,6 +485,46 @@ export interface OrdersResource {
     params?: ExportTransactionsParams,
     options?: RequestOptions,
   ): Promise<ExportTransactionsResponse>;
+  /**
+   * Executes a post-settlement full or partial refund via `PUT fep/v3/orders/{orderId}` (`AD-21`, `OQ-5`).
+   * Debited strictly from available Kashier balance (pending balance is excluded).
+   * Defaults to `0` automatic retries (`INV-4`); HTTP `200` outcomes (`SUCCESS`/`FAILURE`/`PENDING`) return without throwing.
+   */
+  refund(
+    orderId: string,
+    params?: RefundOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult>;
+  /**
+   * Executes a pre-settlement cancellation or authorization hold release via `PUT fep/v3/orders/{orderId}` (`AD-21`, `OQ-5`).
+   * No separate hold-release endpoint exists — void the authorize `targetTransactionId` to release a hold.
+   * Defaults to `0` automatic retries (`INV-4`); successful voids leave the order in `CANCELLED`/`VOIDED` state.
+   */
+  void(
+    orderId: string,
+    params?: VoidOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult>;
+  /**
+   * Captures a `manualCapture: true` authorized hold via `PUT fep/v3/orders/{orderId}` (`AD-21`, `OQ-5`).
+   * Hold windows expire in 7 or 30 days depending on merchant configuration; pass `autoVoid: true` on partial captures
+   * to release the remaining uncaptured hold. Defaults to `0` automatic retries (`INV-4`).
+   */
+  capture(
+    orderId: string,
+    params?: CaptureOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult>;
+  /**
+   * Executes a rail-level reversal via `PUT api/v3/payment/reversal/{orderId}` (`AD-21`, `OQ-5`).
+   * Strictly for POS (card-present) and BNPL transactions; online card sales must use `void()` (pre-settlement)
+   * or `refund()` (post-settlement). Defaults to `0` automatic retries (`INV-4`).
+   */
+  reverse(
+    orderId: string,
+    params?: ReverseOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult>;
   getReconciliationStatus(input: OrderReconciliationInput): OrderReconciliationAssessment;
   isSafeToRetry(input: OrderReconciliationInput): boolean;
 }

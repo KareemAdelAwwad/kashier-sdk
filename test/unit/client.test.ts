@@ -137,12 +137,16 @@ describe('Kashier client instantiation and isolation', () => {
     ]);
     expect(Object.isFrozen(client.orders)).toBe(true);
     expect(Object.keys(client.orders).sort()).toEqual([
+      'capture',
       'exportTransactions',
       'getReconciliationStatus',
       'getTransaction',
       'isSafeToRetry',
       'listTransactions',
+      'refund',
+      'reverse',
       'search',
+      'void',
     ]);
 
     const serialized = JSON.stringify(client);
@@ -498,6 +502,7 @@ describe('Kashier client instantiation and isolation', () => {
       'KashierSignatureError',
       'KashierTimeoutError',
       'KashierValidationError',
+      'ORDER_MUTATION_OPERATIONS',
       'RECONCILED_ORDER_STATUSES',
       'RECONCILED_TRANSACTION_STATUSES',
       'RECONCILIATION_STATUSES',
@@ -516,7 +521,7 @@ describe('Kashier client instantiation and isolation', () => {
       'verifyHmacSha256Hex',
       'verifyRedirectSignature',
     ];
-    expect(expectedExports).toHaveLength(31);
+    expect(expectedExports).toHaveLength(32);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);

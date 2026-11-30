@@ -35,10 +35,14 @@ export type {
   TokenizationHashParams,
 } from './core/types';
 export type {
+  CaptureOrderParams,
   ExportTransactionsParams,
   ExportTransactionsResponse,
   ListTransactionsParams,
   LocalizedMessage,
+  OrderMutationOperation,
+  OrderOperationResponsePayload,
+  OrderOperationResult,
   OrderPagination,
   OrderReconciliationAssessment,
   OrderReconciliationInput,
@@ -48,6 +52,8 @@ export type {
   ReconciledOrderStatus,
   ReconciledOrderTransaction,
   ReconciledTransactionStatus,
+  RefundOrderParams,
+  ReverseOrderParams,
   SearchOrdersParams,
   SearchOrdersResponse,
   TransactionCardInfo,
@@ -61,10 +67,12 @@ export type {
   TransactionRecord,
   TransactionSourceOfFunds,
   TransactionTypeFilter,
+  VoidOrderParams,
 } from './resources/orders';
 export {
   getReconciliationStatus,
   isSafeToRetry,
+  ORDER_MUTATION_OPERATIONS,
   RECONCILED_ORDER_STATUSES,
   RECONCILED_TRANSACTION_STATUSES,
   RECONCILIATION_STATUSES,

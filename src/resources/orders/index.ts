@@ -8,22 +8,31 @@ import type { HttpClient } from '../../core/http';
 import type { MerchantCredentials, RequestOptions } from '../../core/types';
 import { getReconciliationStatus, isSafeToRetry } from './reconciliation';
 import type {
+  CaptureOrderParams,
   ExportTransactionsParams,
   ExportTransactionsResponse,
   ListTransactionsParams,
+  OrderOperationResult,
   OrdersResource,
+  RefundOrderParams,
+  ReverseOrderParams,
   SearchOrdersParams,
   SearchOrdersResponse,
   TransactionDetails,
   TransactionListResponse,
+  VoidOrderParams,
 } from './types';
 
 export { getReconciliationStatus, isSafeToRetry } from './reconciliation';
 export type {
+  CaptureOrderParams,
   ExportTransactionsParams,
   ExportTransactionsResponse,
   ListTransactionsParams,
   LocalizedMessage,
+  OrderMutationOperation,
+  OrderOperationResponsePayload,
+  OrderOperationResult,
   OrderPagination,
   OrderReconciliationAssessment,
   OrderReconciliationInput,
@@ -33,6 +42,8 @@ export type {
   ReconciledOrderStatus,
   ReconciledOrderTransaction,
   ReconciledTransactionStatus,
+  RefundOrderParams,
+  ReverseOrderParams,
   SearchOrdersParams,
   SearchOrdersResponse,
   TransactionCardInfo,
@@ -46,8 +57,10 @@ export type {
   TransactionRecord,
   TransactionSourceOfFunds,
   TransactionTypeFilter,
+  VoidOrderParams,
 } from './types';
 export {
+  ORDER_MUTATION_OPERATIONS,
   RECONCILED_ORDER_STATUSES,
   RECONCILED_TRANSACTION_STATUSES,
   RECONCILIATION_STATUSES,
@@ -67,6 +80,23 @@ function requireTrimmedString(value: unknown, fieldName: string): string {
     throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
   }
   return trimmed;
+}
+
+function requirePathId(value: unknown, fieldName: string): string {
+  const trimmed = requireTrimmedString(value, fieldName);
+  if (trimmed === '.' || trimmed === '..') {
+    throw new KashierConfigError(
+      `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
+    );
+  }
+  return trimmed;
+}
+
+function requirePositiveFiniteAmount(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    throw new KashierConfigError('Invalid amount: must be a finite number > 0.');
+  }
+  return value;
 }
 
 function requirePositiveInteger(value: unknown, fieldName: string): number {
@@ -289,6 +319,67 @@ function serializeExportTransactionsQuery(
   return Object.keys(query).length > 0 ? query : undefined;
 }
 
+function serializeFepTransactionBody(
+  apiOperation: 'REFUND' | 'VOID',
+  params?: RefundOrderParams | VoidOrderParams,
+): Record<string, unknown> {
+  if (params !== undefined && !isPlainRecord(params)) {
+    throw new KashierConfigError(
+      `Invalid ${apiOperation.toLowerCase()} order params: expected a plain object.`,
+    );
+  }
+
+  const transaction: Record<string, unknown> = {};
+  if (params?.amount !== undefined) {
+    transaction.amount = requirePositiveFiniteAmount(params.amount);
+  }
+  if (params?.targetTransactionId !== undefined) {
+    transaction.targetTransactionId = requireTrimmedString(
+      params.targetTransactionId,
+      'targetTransactionId',
+    );
+  }
+
+  const body: Record<string, unknown> = { apiOperation };
+  if (params?.reason !== undefined) {
+    body.reason = requireTrimmedString(params.reason, 'reason');
+  }
+  body.transaction = transaction;
+  return body;
+}
+
+function serializeCaptureBody(params?: CaptureOrderParams): Record<string, unknown> {
+  if (params !== undefined && !isPlainRecord(params)) {
+    throw new KashierConfigError('Invalid capture order params: expected a plain object.');
+  }
+
+  const transaction: Record<string, unknown> = {};
+  if (params?.amount !== undefined) {
+    transaction.amount = requirePositiveFiniteAmount(params.amount);
+  }
+
+  const body: Record<string, unknown> = { apiOperation: 'CAPTURE', transaction };
+  if (params?.autoVoid !== undefined) {
+    if (typeof params.autoVoid !== 'boolean') {
+      throw new KashierConfigError('Invalid autoVoid: must be a boolean.');
+    }
+    body.autoVoid = params.autoVoid;
+  }
+  return body;
+}
+
+function serializeReverseBody(params?: ReverseOrderParams): Record<string, unknown> {
+  if (params !== undefined && !isPlainRecord(params)) {
+    throw new KashierConfigError('Invalid reverse order params: expected a plain object.');
+  }
+
+  const body: Record<string, unknown> = { apiOperation: 'REVERSAL' };
+  if (params?.reason !== undefined) {
+    body.reason = requireTrimmedString(params.reason, 'reason');
+  }
+  return body;
+}
+
 /**
  * Internal factory constructing the frozen `OrdersResource` bound to a single
  * `Kashier` instance's private `HttpClient` and `MerchantCredentials` (`AD-16`, `AD-20`).
@@ -339,13 +430,7 @@ export function createOrdersResource(
     transactionId: string,
     options?: RequestOptions,
   ): Promise<TransactionDetails> => {
-    const trimmedId = requireTrimmedString(transactionId, 'transactionId');
-    if (trimmedId === '.' || trimmedId === '..') {
-      throw new KashierConfigError(
-        'Invalid transactionId: path traversal segments "." and ".." are not allowed.',
-      );
-    }
-
+    const trimmedId = requirePathId(transactionId, 'transactionId');
     const path = `/v2/aggregator/transactions/${encodeURIComponent(trimmedId)}`;
     const response = await http.request<unknown>({
       method: 'GET',
@@ -386,11 +471,84 @@ export function createOrdersResource(
     });
   };
 
+  const putFepOrderMutation = async (
+    trimmedOrderId: string,
+    body: Record<string, unknown>,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult> => {
+    return http.request<OrderOperationResult>({
+      method: 'PUT',
+      host: 'fep',
+      path: `/v3/orders/${encodeURIComponent(trimmedOrderId)}`,
+      auth: 'secretKey',
+      responseType: 'json',
+      body,
+      options,
+    });
+  };
+
+  const refund = async (
+    orderId: string,
+    params?: RefundOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult> => {
+    const trimmedOrderId = requirePathId(orderId, 'orderId');
+    return putFepOrderMutation(
+      trimmedOrderId,
+      serializeFepTransactionBody('REFUND', params),
+      options,
+    );
+  };
+
+  const voidOrder = async (
+    orderId: string,
+    params?: VoidOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult> => {
+    const trimmedOrderId = requirePathId(orderId, 'orderId');
+    return putFepOrderMutation(
+      trimmedOrderId,
+      serializeFepTransactionBody('VOID', params),
+      options,
+    );
+  };
+
+  const capture = async (
+    orderId: string,
+    params?: CaptureOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult> => {
+    const trimmedOrderId = requirePathId(orderId, 'orderId');
+    return putFepOrderMutation(trimmedOrderId, serializeCaptureBody(params), options);
+  };
+
+  const reverse = async (
+    orderId: string,
+    params?: ReverseOrderParams,
+    options?: RequestOptions,
+  ): Promise<OrderOperationResult> => {
+    const trimmedOrderId = requirePathId(orderId, 'orderId');
+    const body = serializeReverseBody(params);
+    return http.request<OrderOperationResult>({
+      method: 'PUT',
+      host: 'api',
+      path: `/v3/payment/reversal/${encodeURIComponent(trimmedOrderId)}`,
+      auth: 'secretKey',
+      responseType: 'json',
+      body,
+      options,
+    });
+  };
+
   return Object.freeze<OrdersResource>({
     search,
     listTransactions,
     getTransaction,
     exportTransactions,
+    refund,
+    void: voidOrder,
+    capture,
+    reverse,
     getReconciliationStatus,
     isSafeToRetry,
   });

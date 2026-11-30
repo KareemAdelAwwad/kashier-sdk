@@ -1,0 +1,653 @@
+schema_version: "1.0.0"
+contract: "orders-reconciliation-and-lifecycle-mutations"
+owning_epic: "epic-03-orders-reconciliation"
+status: "final"
+consumers:
+  - "epic-04-webhooks"
+  - "epic-05-tokens-recurring"
+  - "epic-06-links-customers-reference"
+
+exact_optional_property_rule: "All optional fields on public and internal interfaces explicitly include '| undefined' to stay compatible with exactOptionalPropertyTypes: true."
+
+dependencies:
+  core_contract: "../../epic-01-core-client/arch-epic-core-client/contract.yaml"
+  sessions_contract: "../../epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml"
+  empirical_fixtures:
+    - "../../../../../test/contract/fixtures/oq-5-order-mutations.json"
+    - "../../../../../test/contract/fixtures/probe-summary.json"
+  shared_common_types_reused_verbatim:
+    source: "src/types/common.ts"
+    symbols:
+      - "ChargeCurrency"
+      - "OrderStatus"
+      - "TransactionStatus"
+      - "ReconciliationStatus"
+      - "NotApplicableSentinel"
+      - "isNotApplicableSentinel"
+      - "normalizeSentinel"
+    compatibility_note: "E01's frozen OrderStatus and TransactionStatus unions in src/types/common.ts are left unmodified; E03 adds additive ReconciledOrderStatus and ReconciledTransactionStatus unions covering extra Kashier OpenAPI statuses (CANCELLED, EXPIRED, REJECTED; INITIATED, EXPIRED, CANCEL, REVOKED)."
+
+module_layout:
+  supersedes_spine_scaffold: "Supersedes Architecture Spine Capability Map single-file src/resources/orders.ts per AGENTS.md §1 (distilled from E02 retrospective AI-4)."
+  directory: "src/resources/orders/"
+  files:
+    - path: "src/resources/orders/types.ts"
+      responsibility: "Pure TypeScript types, readonly status/operation constants, wire DTOs, reconciliation assessment types, and public OrdersResource interface."
+      imports: ["../../core/types", "../../types/common"]
+    - path: "src/resources/orders/reconciliation.ts"
+      responsibility: "Pure synchronous, zero-I/O companion helpers (getReconciliationStatus, isSafeToRetry) implementing the fail-closed reconciliation truth matrix."
+      imports: ["./types", "../../core/errors (isPlainRecord)", "../../types/common"]
+    - path: "src/resources/orders/index.ts"
+      responsibility: "Internal createOrdersResource(http, credentials) factory (never re-exported from src/index.ts), pre-flight input validation and query/body serialization, HttpClient wiring, frozen Object.freeze<OrdersResource> facade, and barrel re-exports from ./types and ./reconciliation."
+      imports: ["../../core/errors", "../../core/http", "../../core/types", "./reconciliation", "./types"]
+  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/orders/index.ts -> {types.ts, reconciliation.ts} -> src/core/* + src/types/common.ts"
+  file_size_target: "<= ~500 lines per source file"
+
+public_exports_delta:
+  entry: "."
+  added_values:
+    - "ORDER_MUTATION_OPERATIONS"
+    - "RECONCILED_ORDER_STATUSES"
+    - "RECONCILED_TRANSACTION_STATUSES"
+    - "RECONCILIATION_STATUSES"
+    - "getReconciliationStatus"
+    - "isSafeToRetry"
+  added_types:
+    - "OrdersResource"
+    - "OrderMutationOperation"
+    - "ReconciledOrderStatus"
+    - "ReconciledTransactionStatus"
+    - "LocalizedMessage"
+    - "OrderPagination"
+    - "ReconciledOrderTransaction"
+    - "ReconciledOrder"
+    - "SearchOrdersParams"
+    - "SearchOrdersResponse"
+    - "TransactionListStatusFilter"
+    - "TransactionChannelFilter"
+    - "TransactionTypeFilter"
+    - "TransactionMethodFilter"
+    - "ListTransactionsParams"
+    - "TransactionCardInfo"
+    - "TransactionSourceOfFunds"
+    - "TransactionRecord"
+    - "TransactionListResponse"
+    - "TransactionOrderSummary"
+    - "TransactionDetailSourceOfFunds"
+    - "TransactionDetails"
+    - "ExportTransactionsParams"
+    - "ExportTransactionsResponse"
+    - "RefundOrderParams"
+    - "VoidOrderParams"
+    - "CaptureOrderParams"
+    - "ReverseOrderParams"
+    - "OrderOperationResponsePayload"
+    - "OrderOperationResult"
+    - "OrderReconciliationOutcome"
+    - "OrderReconciliationInput"
+    - "OrderReconciliationAssessment"
+  total_root_value_exports_after_e03: 32
+
+client_attachment:
+  class: "Kashier"
+  property: "readonly orders: OrdersResource"
+  encapsulation: "Constructed privately inside Kashier with createOrdersResource(this.#http, this.#credentials) and frozen via Object.freeze; OrdersResource is exported strictly as a public TypeScript interface so internal HttpClient, MerchantCredentials, and createOrdersResource never leak into dist/*.d.mts or dist/*.d.cts (AD-16, AD-20)."
+  public_instance_keys_after_e03:
+    - "crypto"
+    - "merchantId"
+    - "mode"
+    - "orders"
+    - "sessions"
+  orders_resource_keys:
+    - "capture"
+    - "exportTransactions"
+    - "getReconciliationStatus"
+    - "getTransaction"
+    - "isSafeToRetry"
+    - "listTransactions"
+    - "refund"
+    - "reverse"
+    - "search"
+    - "void"
+
+orders_resource:
+  interface: "OrdersResource"
+  auto_pagination_policy: "Explicitly deferred to v1.1 per Architecture Spine; search() and listTransactions() expose page/limit and return raw-faithful paginated envelopes without async iterators."
+  methods:
+    search:
+      signature: "(params: SearchOrdersParams, options?: RequestOptions) => Promise<SearchOrdersResponse>"
+      http:
+        method: "GET"
+        host: "api"
+        path: "/v3/payment/orders"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      query_whitelist:
+        allowed_keys: ["search", "status", "startDate", "endDate", "page", "limit"]
+        preflight_validation:
+          error_class: "KashierConfigError"
+          rules:
+            - "params: non-null plain object"
+            - "search: required non-empty trimmed string, length 1..100 (partial case-insensitive match on merchantOrderId)"
+            - "status: when provided, non-empty trimmed string"
+            - "startDate: when provided, non-empty trimmed ISO 8601 date/datetime string or valid Date (Date serialized via .toISOString())"
+            - "endDate: when provided, non-empty trimmed ISO 8601 date/datetime string or valid Date (Date serialized via .toISOString())"
+            - "date range: when both startDate and endDate parse to valid timestamps and startDate > endDate, throw KashierConfigError"
+            - "page: when provided, positive integer >= 1"
+            - "limit: when provided, positive integer >= 1"
+        omission_rule: "Strip runtime undefined keys; never forward unknown query parameters (Kashier returns HTTP 400 on unrecognized keys)."
+      response_handling: "Preserves raw paginated SearchOrdersResponse ({ status, message, data, pagination }) without double-nesting .data.data. HTTP 200 declined orders (status: 'FAILED') and empty matches (data: []) return typed payloads without throwing (AD-4, AD-5)."
+      sandbox_verification_flag: "OQ-E03-1"
+
+    listTransactions:
+      signature: "(params?: ListTransactionsParams, options?: RequestOptions) => Promise<TransactionListResponse>"
+      http:
+        method: "GET"
+        host: "api"
+        path: "/v2/aggregator/transactions"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      query_whitelist:
+        allowed_keys:
+          - "currency"
+          - "sortBy"
+          - "sortType"
+          - "limit"
+          - "page"
+          - "status"
+          - "search"
+          - "amountFrom"
+          - "amountTo"
+          - "channel"
+          - "type"
+          - "method"
+        preflight_validation:
+          error_class: "KashierConfigError"
+          rules:
+            - "params: when provided, non-null plain object"
+            - "page, limit: when provided, positive integer >= 1"
+            - "sortType: when provided, strictly 1 or -1"
+            - "amountFrom, amountTo: when provided, non-empty trimmed string or finite number >= 0 (serialized to string)"
+            - "currency, sortBy, status, search, channel, type, method: when provided, non-empty trimmed string"
+        omission_rule: "Strip runtime undefined keys; omit query object completely when no parameters are set."
+      response_handling: "Preserves raw Kashier v2 paginated envelope ({ body, pagination, message }) without double-nesting (AD-5). HTTP 200 outcomes return typed payloads without throwing."
+      sandbox_verification_flag: "OQ-E03-2"
+
+    getTransaction:
+      signature: "(transactionId: string, options?: RequestOptions) => Promise<TransactionDetails>"
+      http:
+        method: "GET"
+        host: "api"
+        path: "/v2/aggregator/transactions/{encodeURIComponent(transactionId)}"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "transactionId: non-empty trimmed string; rejects path traversal segments '.' and '..'"
+      response_unwrapping: "Unwraps outer { body, message } pure transport wrapper when response is a plain object with a plain-object body property and returns raw-faithful TransactionDetails directly; throws KashierApiError (httpStatus: 200, endpoint: 'GET /v2/aggregator/transactions/...', scrubbed rawBody via redactObject) if malformed/missing body (AD-5, matching sessions.getStatus)."
+      sandbox_verification_flag: "OQ-E03-2"
+
+    exportTransactions:
+      signature: "(params?: ExportTransactionsParams, options?: RequestOptions) => Promise<ExportTransactionsResponse>"
+      http:
+        method: "GET"
+        host: "api"
+        path: "/v3/payment/export"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      semantics_note: "Kashier's GET /v3/payment/export triggers an asynchronous email export and returns JSON ({ messages: { en, ar } }), not a synchronous binary/CSV stream."
+      query_whitelist:
+        allowed_keys: ["status", "startDate", "endDate"]
+        preflight_validation:
+          error_class: "KashierConfigError"
+          rules:
+            - "params: when provided, non-null plain object"
+            - "status: when provided, non-empty trimmed string"
+            - "startDate, endDate: when provided, non-empty trimmed ISO 8601 date/datetime string or valid Date (Date serialized via .toISOString())"
+            - "date range: when both startDate and endDate parse to valid timestamps and startDate > endDate, throw KashierConfigError"
+        omission_rule: "Strip runtime undefined keys; omit query object completely when unset."
+      response_handling: "Returns ExportTransactionsResponse JSON acknowledgement directly without unwrapping."
+      sandbox_verification_flag: "OQ-E03-3"
+
+    refund:
+      signature: "(orderId: string, params?: RefundOrderParams, options?: RequestOptions) => Promise<OrderOperationResult>"
+      http:
+        method: "PUT"
+        host: "fep"
+        path: "/v3/orders/{encodeURIComponent(orderId)}"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      route_rationale: "AD-21 / OQ-5: Guide-canonical Front-End Processor route verified in oq5-fep-refund (reaches order lookup with apiOperation, reason, transaction.amount, transaction.targetTransactionId). Keeps REFUND, VOID, and CAPTURE unified on fep/v3/orders/{orderId}."
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "orderId: non-empty trimmed string; rejects '.' and '..'"
+          - "params: when provided, non-null plain object"
+          - "params.amount: when provided, finite positive number > 0"
+          - "params.targetTransactionId: when provided, non-empty trimmed string"
+          - "params.reason: when provided, non-empty trimmed string"
+      request_body_serialization:
+        apiOperation: "'REFUND' (always injected)"
+        transaction: "Always emitted as an object ({ amount?, targetTransactionId? } with undefined keys stripped; {} for full refund)"
+        reason: "Included only when provided (trimmed)"
+      operational_semantics: "Post-settlement full or partial refund debited strictly from available Kashier balance (pending balance excluded). HTTP 200 outcomes (including status: 'FAILURE' or 'PENDING') return OrderOperationResult without throwing."
+
+    void:
+      signature: "(orderId: string, params?: VoidOrderParams, options?: RequestOptions) => Promise<OrderOperationResult>"
+      http:
+        method: "PUT"
+        host: "fep"
+        path: "/v3/orders/{encodeURIComponent(orderId)}"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      route_rationale: "AD-21 / OQ-5 MANDATORY: oq5-fep-void reaches order lookup (JSON 404 Order not found), whereas PUT api/v3/payment/void/{orderId} returns an HTML 404 gateway route-not-found error."
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "orderId: non-empty trimmed string; rejects '.' and '..'"
+          - "params: when provided, non-null plain object"
+          - "params.amount: when provided, finite positive number > 0"
+          - "params.targetTransactionId: when provided, non-empty trimmed string"
+          - "params.reason: when provided, non-empty trimmed string"
+      request_body_serialization:
+        apiOperation: "'VOID' (always injected)"
+        transaction: "Always emitted as an object ({ amount?, targetTransactionId? } with undefined keys stripped)"
+        reason: "Included only when provided (trimmed)"
+      operational_semantics: "Pre-settlement cancellation AND authorization hold release (no separate release endpoint exists; void the authorize targetTransactionId). Successful void leaves order in CANCELLED/VOIDED state."
+
+    capture:
+      signature: "(orderId: string, params?: CaptureOrderParams, options?: RequestOptions) => Promise<OrderOperationResult>"
+      http:
+        method: "PUT"
+        host: "fep"
+        path: "/v3/orders/{encodeURIComponent(orderId)}"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      route_rationale: "AD-21 / OQ-5: Guide-canonical Front-End Processor route verified in oq5-fep-capture-autovoid (reaches order lookup with apiOperation: 'CAPTURE', transaction.amount, and autoVoid: true)."
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "orderId: non-empty trimmed string; rejects '.' and '..'"
+          - "params: when provided, non-null plain object"
+          - "params.amount: when provided, finite positive number > 0"
+          - "params.autoVoid: when provided, strictly boolean"
+      request_body_serialization:
+        apiOperation: "'CAPTURE' (always injected)"
+        transaction: "Always emitted as an object ({ amount? } with undefined keys stripped)"
+        autoVoid: "Included only when provided (boolean; true releases uncaptured hold remainder after partial capture)"
+      operational_semantics: "Captures a manualCapture: true authorized hold (account-enabled feature). Hold window expires in 7 or 30 days depending on merchant configuration."
+
+    reverse:
+      signature: "(orderId: string, params?: ReverseOrderParams, options?: RequestOptions) => Promise<OrderOperationResult>"
+      http:
+        method: "PUT"
+        host: "api"
+        path: "/v3/payment/reversal/{encodeURIComponent(orderId)}"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      route_rationale: "AD-21 / OQ-5 MANDATORY: PUT fep/v3/orders/{orderId} rejects apiOperation: 'REVERSAL' with HTTP 400 ('This request is invalid'), whereas oq5-api-reversal on PUT api/v3/payment/reversal/{orderId} reaches order lookup (404 Order not found)."
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "orderId: non-empty trimmed string; rejects '.' and '..'"
+          - "params: when provided, non-null plain object"
+          - "params.reason: when provided, non-empty trimmed string"
+      request_body_serialization:
+        apiOperation: "'REVERSAL' (always injected per OpenAPI ReversalRequest; verified in OQ-E03-4)"
+        reason: "Included only when provided (trimmed)"
+      operational_semantics: "Rail-level undo strictly for POS (card-present) and BNPL transactions. Online card sales must use void() (pre-settlement) or refund() (post-settlement)."
+      sandbox_verification_flag: "OQ-E03-4"
+
+    getReconciliationStatus:
+      signature: "(input: OrderReconciliationInput) => OrderReconciliationAssessment"
+      semantics: "Pure synchronous delegation to standalone getReconciliationStatus(input); zero I/O, never throws."
+
+    isSafeToRetry:
+      signature: "(input: OrderReconciliationInput) => boolean"
+      semantics: "Pure synchronous delegation to standalone isSafeToRetry(input) (strictly returns getReconciliationStatus(input).safeToRetry); zero I/O, never throws."
+
+reconciliation_helpers:
+  module: "src/resources/orders/reconciliation.ts"
+  exported_from: ["kashier-sdk (root)", "client.orders"]
+  pure_synchronous: true
+  non_payment_prestep_operations:
+    case_insensitive_names: ["3dsecure_verify", "authenticate_payer"]
+    rule: "3DS pre-step transactions carry status: 'SUCCESS' and reconcilation: 'NA' on normal card orders and are excluded when selecting financial transactions or checking for paid/ambiguous payment attempts."
+  standalone_exports:
+    getReconciliationStatus:
+      signature: "(input: OrderReconciliationInput) => OrderReconciliationAssessment"
+    isSafeToRetry:
+      signature: "(input: OrderReconciliationInput) => boolean"
+      invariant: "isSafeToRetry(input) === getReconciliationStatus(input).safeToRetry for all inputs"
+  decision_matrix:
+    - case: "Null, non-object, missing status, or blank status"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: false
+    - case: "status in {'INITIATED', 'PENDING', 'UNKNOWN'} (e.g., sandbox 05/37 trigger or in-flight 3DS/wallet)"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: "effectiveReconcilation === 'OK'"
+    - case: "status in {'CAPTURED', 'AUTHORIZED'} with any financial tx or top-level reconcilation in {'Failed', 'Not_Exists'}"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: false
+    - case: "status in {'CAPTURED', 'AUTHORIZED'} without reconciliation mismatch"
+      outcome: "confirmed_paid"
+      safeToRetry: false
+      isPaid: true
+      isTerminal: true
+      isReconciled: "effectiveReconcilation === 'OK'"
+    - case: "Transaction-level status === 'SUCCESS' with effectiveReconcilation === 'OK'"
+      outcome: "confirmed_paid"
+      safeToRetry: false
+      isPaid: true
+      isTerminal: true
+      isReconciled: true
+    - case: "Transaction-level status === 'SUCCESS' with effectiveReconcilation in {'NA', 'Failed', 'Not_Exists', undefined, other}"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: false
+    - case: "status in {'REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED', 'CANCELLED', 'REVERSED', 'CANCEL', 'REVOKED'} with reconciliation mismatch ('Failed' | 'Not_Exists')"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: false
+    - case: "status in {'REFUNDED', 'PARTIALLY_REFUNDED', 'VOIDED', 'CANCELLED', 'REVERSED', 'CANCEL', 'REVOKED'} without mismatch"
+      outcome: "terminal_other"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: true
+      isReconciled: "effectiveReconcilation === 'OK'"
+    - case: "status in {'FAILED', 'FAILURE', 'REJECTED', 'EXPIRED'} AND any financial tx has status in {'SUCCESS', 'CAPTURED', 'AUTHORIZED', 'UNKNOWN', 'PENDING', 'INITIATED'} OR reconcilation in {'Failed', 'Not_Exists'}"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: false
+    - case: "status in {'FAILED', 'FAILURE', 'REJECTED', 'EXPIRED'} AND effectiveReconcilation === 'OK' AND zero ambiguous/paid/mismatched financial txs (includes HTTP 200 decline with reconcilation: 'OK')"
+      outcome: "confirmed_failed"
+      safeToRetry: true
+      isPaid: false
+      isTerminal: true
+      isReconciled: true
+    - case: "status in {'FAILED', 'FAILURE', 'REJECTED', 'EXPIRED'} AND effectiveReconcilation in {'NA', 'Failed', 'Not_Exists', undefined, other}"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: false
+    - case: "Any other unrecognized status string (fail closed)"
+      outcome: "ambiguous"
+      safeToRetry: false
+      isPaid: false
+      isTerminal: false
+      isReconciled: "effectiveReconcilation === 'OK'"
+
+domain_types:
+  OrderMutationOperation: "'REFUND' | 'VOID' | 'CAPTURE' | 'REVERSAL'"
+  ReconciledOrderStatus: "OrderStatus | 'CANCELLED' | 'EXPIRED' | 'REJECTED'"
+  ReconciledTransactionStatus: "TransactionStatus | 'INITIATED' | 'EXPIRED' | 'CANCEL' | 'REVOKED'"
+  LocalizedMessage:
+    en: "string | undefined"
+    ar: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  OrderPagination:
+    total: "number | undefined"
+    limit: "number | undefined"
+    page: "number | undefined"
+    pages: "number | undefined"
+    lastPage: "number | string | null | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  ReconciledOrderTransaction:
+    wire_typo_note: "Preserves Kashier's literal single-'i' wire key 'reconcilation' alongside two-'i' 'merchantWebhookReconciliation' (AD-5)."
+    fields:
+      operation: "string | undefined"
+      status: "ReconciledTransactionStatus | (string & {}) | undefined"
+      transactionId: "string | NotApplicableSentinel | undefined"
+      transactionResponseCode: "string | NotApplicableSentinel | undefined"
+      transactionResponseMessage: "LocalizedMessage | undefined"
+      reconcilation: "ReconciliationStatus | (string & {}) | undefined"
+      merchantWebhookReconciliation: "ReconciliationStatus | (string & {}) | undefined"
+      isSettled: "boolean | undefined"
+      settlementDate: "string | NotApplicableSentinel | undefined"
+      settlementWindowId: "string | NotApplicableSentinel | undefined"
+      settlementBatchId: "string | NotApplicableSentinel | undefined"
+      index_signature: "readonly [key: string]: unknown"
+  ReconciledOrder:
+    fields:
+      merchantOrderId: "string"
+      orderId: "string | NotApplicableSentinel"
+      orderReference: "string | NotApplicableSentinel | undefined"
+      status: "ReconciledOrderStatus | (string & {})"
+      reconcilation: "ReconciliationStatus | (string & {}) | undefined"
+      transactions: "readonly ReconciledOrderTransaction[]"
+      index_signature: "readonly [key: string]: unknown"
+  SearchOrdersParams:
+    required:
+      search: "string (1..100 chars after trim)"
+    optional:
+      status: "ReconciledOrderStatus | (string & {}) | undefined"
+      startDate: "string | Date | undefined"
+      endDate: "string | Date | undefined"
+      page: "number | undefined"
+      limit: "number | undefined"
+  SearchOrdersResponse:
+    status: "string | undefined"
+    message: "string | undefined"
+    data: "readonly ReconciledOrder[]"
+    pagination: "OrderPagination | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  TransactionListStatusFilter: "'approved' | 'rejected' | 'unknown' | (string & {})"
+  TransactionChannelFilter: "'online' | 'pos' | (string & {})"
+  TransactionTypeFilter: "'payment' | 'refund' | (string & {})"
+  TransactionMethodFilter: "'card' | 'wallet' | 'valu' | 'octo' | 'souhoola' | (string & {})"
+  ListTransactionsParams:
+    currency: "ChargeCurrency | (string & {}) | undefined"
+    sortBy: "string | undefined"
+    sortType: "1 | -1 | undefined"
+    limit: "number | undefined"
+    page: "number | undefined"
+    status: "TransactionListStatusFilter | undefined"
+    search: "string | undefined"
+    amountFrom: "string | number | undefined"
+    amountTo: "string | number | undefined"
+    channel: "TransactionChannelFilter | undefined"
+    type: "TransactionTypeFilter | undefined"
+    method: "TransactionMethodFilter | undefined"
+  TransactionCardInfo:
+    maskedCard: "string | undefined"
+    cardBrand: "string | undefined"
+    cardHolderName: "string | undefined"
+    cardDataToken: "string | undefined"
+    agreement: "unknown"
+    index_signature: "readonly [key: string]: unknown"
+  TransactionSourceOfFunds:
+    cardInfo: "TransactionCardInfo | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  TransactionRecord:
+    fields:
+      _id: "string | undefined"
+      id: "string | undefined"
+      transactionId: "string | undefined"
+      createdAt: "string | undefined"
+      merchantId: "string | undefined"
+      storeName: "string | undefined"
+      orderReference: "string | undefined"
+      merchantOrderId: "string | number | undefined"
+      amount: "number | string | undefined"
+      totalCapturedAmount: "number | string | undefined"
+      totalRefundedAmount: "number | string | undefined"
+      totalAuthorizedAmount: "string | number | undefined"
+      currency: "ChargeCurrency | (string & {}) | undefined"
+      method: "string | undefined"
+      channel: "string | undefined"
+      type: "string | undefined"
+      status: "string | undefined"
+      lastStatus: "string | undefined"
+      paymentAgreement: "string | undefined"
+      sourceOfFunds: "TransactionSourceOfFunds | undefined"
+      targetedTransaction: "string | undefined"
+      targetedTransactionOperation: "string | undefined"
+      isVoided: "boolean | undefined"
+      isCancelled: "boolean | undefined"
+      date: "string | undefined"
+      responseDate: "string | undefined"
+      settlementDate: "string | NotApplicableSentinel | undefined"
+      bankValueDate: "string | NotApplicableSentinel | undefined"
+      bankSettlementDate: "string | NotApplicableSentinel | undefined"
+      formattedDate: "string | undefined"
+      dateTime: "string | undefined"
+      lastModifiedDate: "string | undefined"
+      issuer: "string | undefined"
+      issuerAuthorizationCode: "string | NotApplicableSentinel | undefined"
+      transactionResponseCode: "string | undefined"
+      transactionResponseMessage: "LocalizedMessage | undefined"
+      transactions: "readonly Record<string, unknown>[] | undefined"
+      index_signature: "readonly [key: string]: unknown"
+  TransactionListResponse:
+    body: "readonly TransactionRecord[]"
+    pagination: "OrderPagination | undefined"
+    message: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  TransactionOrderSummary:
+    orderReference: "string | undefined"
+    orderId: "string | undefined"
+    feeTrxAmount: "string | number | undefined"
+    feeVatAmount: "string | number | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  TransactionDetailSourceOfFunds:
+    maskedCard: "string | undefined"
+    cardBrand: "string | undefined"
+    cardHolderName: "string | undefined"
+    cardDataToken: "string | undefined"
+    expiryYear: "string | undefined"
+    expiryMonth: "string | undefined"
+    storedOnFile: "string | undefined"
+    save: "boolean | null | undefined"
+    agreement: "unknown"
+    index_signature: "readonly [key: string]: unknown"
+  TransactionDetails:
+    fields:
+      transactionId: "string | undefined"
+      method: "string | undefined"
+      currency: "ChargeCurrency | (string & {}) | undefined"
+      paymentChannel: "string | undefined"
+      status: "string | undefined"
+      paymentStatus: "string | undefined"
+      date: "string | undefined"
+      trxType: "string | undefined"
+      merchantOrderId: "string | number | undefined"
+      metaData: "Readonly<Record<string, unknown>> | undefined"
+      transactionResponseCode: "string | undefined"
+      transactionResponseMessage: "LocalizedMessage | undefined"
+      isReversed: "boolean | undefined"
+      isVoided: "boolean | undefined"
+      order: "TransactionOrderSummary | undefined"
+      sourceOfFunds: "TransactionDetailSourceOfFunds | undefined"
+      transactions: "readonly Record<string, unknown>[] | undefined"
+      index_signature: "readonly [key: string]: unknown"
+  ExportTransactionsParams:
+    status: "string | undefined"
+    startDate: "string | Date | undefined"
+    endDate: "string | Date | undefined"
+  ExportTransactionsResponse:
+    messages: "LocalizedMessage | undefined"
+    message: "string | undefined"
+    status: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  RefundOrderParams:
+    amount: "number | undefined"
+    targetTransactionId: "string | undefined"
+    reason: "string | undefined"
+  VoidOrderParams:
+    amount: "number | undefined"
+    targetTransactionId: "string | undefined"
+    reason: "string | undefined"
+  CaptureOrderParams:
+    amount: "number | undefined"
+    autoVoid: "boolean | undefined"
+  ReverseOrderParams:
+    reason: "string | undefined"
+  OrderOperationResponsePayload:
+    status: "string | undefined"
+    result: "string | undefined"
+    apiOperation: "OrderMutationOperation | (string & {}) | undefined"
+    operation: "string | undefined"
+    gatewayCode: "string | undefined"
+    gatewayMessage: "string | undefined"
+    transactionResponseCode: "string | undefined"
+    transactionResponseMessage: "LocalizedMessage | undefined"
+    transactionId: "string | undefined"
+    orderId: "string | undefined"
+    merchantOrderId: "string | number | undefined"
+    orderReference: "string | undefined"
+    amount: "number | string | undefined"
+    currency: "ChargeCurrency | (string & {}) | undefined"
+    transactionDate: "string | undefined"
+    settlementDate: "string | NotApplicableSentinel | undefined"
+    creationDate: "string | undefined"
+    totalAuthorizedAmount: "number | string | undefined"
+    totalCapturedAmount: "number | string | undefined"
+    totalRefundedAmount: "number | string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  OrderOperationResult:
+    response: "OrderOperationResponsePayload | undefined"
+    transactionId: "string | undefined"
+    messages: "LocalizedMessage | undefined"
+    status: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  OrderReconciliationOutcome: "'confirmed_paid' | 'confirmed_failed' | 'terminal_other' | 'ambiguous'"
+  OrderReconciliationInput:
+    status: "string | undefined"
+    reconcilation: "ReconciliationStatus | (string & {}) | null | undefined"
+    transactions: "readonly ReconciledOrderTransaction[] | undefined"
+  OrderReconciliationAssessment:
+    outcome: "OrderReconciliationOutcome"
+    safeToRetry: "boolean"
+    isPaid: "boolean"
+    isTerminal: "boolean"
+    isReconciled: "boolean"
+    status: "string | undefined"
+    reconcilation: "ReconciliationStatus | (string & {}) | undefined"
+    reason: "string"
+
+unprobed_live_observations:
+  - id: "OQ-E03-1"
+    endpoint: "GET api/v3/payment/orders"
+    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
+    questions: "Confirm live empty-match data shape ([] vs omitted), exact pagination fields (total/page/limit/pages/lastPage), and field-level 'NA' sentinels on test-api.kashier.io."
+  - id: "OQ-E03-2"
+    endpoint: "GET api/v2/aggregator/transactions and GET api/v2/aggregator/transactions/{transactionId}"
+    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
+    questions: "Confirm whether live list response places pagination at top level ({ body: TransactionRecord[], pagination, message }) vs nested inside body, numeric vs string amount fields, and single-record { body, message } wrapping + 404 error envelope."
+  - id: "OQ-E03-3"
+    endpoint: "GET api/v3/payment/export"
+    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
+    questions: "Confirm live test-mode response shape ({ messages: { en, ar } } JSON async ack vs test-mode gating) and whether status/startDate/endDate are all optional."
+  - id: "OQ-E03-4"
+    endpoint: "PUT api/v3/payment/reversal/{orderId}"
+    verify_in: "E03 opt-in sandbox integration story (test/integration/orders.sandbox.test.ts)"
+    questions: "Confirm that sending { apiOperation: 'REVERSAL', reason } (matching OpenAPI ReversalRequest) still reaches order lookup (HTTP 404 Order not found, not HTTP 400) on test-api.kashier.io."

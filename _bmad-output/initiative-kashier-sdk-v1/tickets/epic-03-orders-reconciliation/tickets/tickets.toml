@@ -1,0 +1,58 @@
+# Orders, Reconciliation & Lifecycle Operations — planned stories
+# Table order is build order. `id` is permanent, never reused.
+
+[[entry]]
+id = 1
+type = "story"
+title = "Order lookup, transaction reads and export, and fail-closed reconciliation helpers"
+description = "Built on E01's Kashier client, HttpClient transport, error normalizer, and shared status/NA sentinel types, a backend looks up canonical orders (search), lists/inspects/exports transactions (listTransactions, getTransaction, exportTransactions) with strict query whitelisting and raw wire fidelity (literal reconcilation and NA sentinels, HTTP 200 declines returned without throwing), and evaluates payment truth and retry safety via pure synchronous getReconciliationStatus and isSafeToRetry helpers. This establishes the modular src/resources/orders/ layout and frozen private client.orders seam on Kashier that Story 2 extends with dual-host lifecycle mutations."
+verify = "Run offline Vitest unit and contract suites on Node 20+ and Bun plus strict Web-Standard typecheck and Biome check: search/listTransactions/getTransaction/exportTransactions query whitelisting, Date/date-range guards, pagination preservation without double-nesting, single-record { body, message } unwrapping, HTTP 200 decline pass-through, and the full 12-case getReconciliationStatus/isSafeToRetry decision matrix (including 3DS pre-step filtering, HTTP 200 declines with reconcilation OK, and sandbox 05/37 UNKNOWN/INITIATED states) pass."
+covers = ["R1", "R2", "R3"]
+after = ["1.1", "1.2"]
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1, AD-2, AD-3, AD-4, AD-5, AD-7), Consistency conventions, Capability map",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/arch-epic-orders-reconciliation.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-20, AD-22, AD-23)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml, sections module_layout, public_exports_delta, client_attachment, orders_resource (search, listTransactions, getTransaction, exportTransactions, getReconciliationStatus, isSafeToRetry), reconciliation_helpers, domain_types",
+]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "Dual-host OQ-5 order lifecycle mutations and cross-runtime package gates"
+description = "Extending Story 1's modular src/resources/orders/ seam and replaying E01's OQ-5 probe fixtures, a backend executes full/partial refund, void (cancellation and authorization release), and capture (autoVoid) on PUT fep/v3/orders/{orderId} plus POS/BNPL reverse on PUT api/v3/payment/reversal/{orderId} with strict 0 default retries, zero fabricated Idempotency-Key headers, pre-flight guards, and HTTP 200 pass-through. For the offline, runtime, and packaging half of R5, the complete E03 root package (32 value exports, 33 added types, 0 any/node:*) passes Node 20+ and Bun suites, dual ESM/CJS attw/publint/audit:dist checks, and Miniflare workerd smoke tests, supplying the verified client.orders surface for Story 3's live sandbox suite."
+verify = "Run offline Vitest suites on Node 20+ and Bun replaying test/contract/fixtures/oq-5-order-mutations.json (verifying fep vs api host routing, apiOperation injection, transaction/autoVoid serialization, 0 default retries, zero Idempotency-Key, pre-flight validation, and 8-shape error normalization) plus tsdown build, audit:dist, attw --pack ., publint, typecheck:build, biome check, npm pack --dry-run, and Miniflare workerd smoke tests covering client.orders and getReconciliationStatus/isSafeToRetry."
+covers = ["R4", "R5"]
+after = [1, "1.3"]
+hitl = false
+risk = "high"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-2, AD-3, AD-4, AD-5, AD-7, AD-9, AD-10)",
+  "decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, section OQ-5",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/arch-epic-orders-reconciliation.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-20, AD-21), 4. Verification & Packaging Gates (R5)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml, sections module_layout, public_exports_delta, client_attachment, orders_resource (refund, void, capture, reverse), domain_types",
+]
+refine = true
+plan_checkpoint = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Opt-in sandbox orders integration suite and OQ-E03-1 through OQ-E03-4 wire verification"
+description = "For the live sandbox half of R5, developers verify Story 1 and Story 2's complete client.orders surface end to end against test-api.kashier.io and test-fep.kashier.io via opt-in tests in test/integration/orders.sandbox.test.ts that settle OQ-E03-1 through OQ-E03-4, tighten wire types or record an ADR if live shapes diverge, commit secret-scrubbed fixtures passing sandbox-fixtures.test.ts, and skip cleanly without credentials. A person supplies KASHIER_TEST_* credentials locally and runs the live sandbox integration suite."
+verify = "Run vitest run test/integration/orders.sandbox.test.ts without KASHIER_TEST_* credentials to confirm clean skip, then run with KASHIER_TEST_* credentials against test-api.kashier.io and test-fep.kashier.io to verify live search/listTransactions/getTransaction/exportTransactions and OQ-5 mutation routing, settle OQ-E03-1..OQ-E03-4, commit sanitized fixtures under test/contract/fixtures/ passing sandbox-fixtures.test.ts, and re-run all offline Node/Bun, workerd, and packaging gates green."
+covers = ["R5"]
+after = [2]
+hitl = true
+risk = "medium"
+references = [
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-5, AD-10)",
+  "decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, section OQ-5",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/arch-epic-orders-reconciliation.md, sections Codebase grounding, 4. Verification & Packaging Gates (R5), Open questions (OQ-E03-1–OQ-E03-4)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml, sections orders_resource, domain_types, unprobed_live_observations",
+]
+refine = true
+plan_checkpoint = true

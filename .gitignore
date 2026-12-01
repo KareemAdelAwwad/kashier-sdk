@@ -33,3 +33,7 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 # skills
 skills-lock.json
 .agents
+
+# BMAD
+_bmad
+_bmad-output

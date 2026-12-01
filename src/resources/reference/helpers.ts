@@ -10,18 +10,22 @@ import type { InstallmentBank, InstallmentBankPlanGroup, NormalizedInstallmentBa
 export function getMinimumInstallmentAmount(
   input: InstallmentBank | InstallmentBankPlanGroup | null | undefined,
 ): number | undefined {
-  if (input == null || typeof input !== 'object') {
+  if (input == null || typeof input !== 'object' || Array.isArray(input)) {
     return undefined;
   }
 
-  const raw =
-    'minimunInstallmentAmount' in input && input.minimunInstallmentAmount !== undefined
-      ? input.minimunInstallmentAmount
-      : 'Minimum installment amount' in input
-        ? input['Minimum installment amount']
-        : undefined;
+  const candidates = [
+    'minimunInstallmentAmount' in input ? input.minimunInstallmentAmount : undefined,
+    'Minimum installment amount' in input ? input['Minimum installment amount'] : undefined,
+  ];
 
-  return typeof raw === 'number' && Number.isFinite(raw) ? raw : undefined;
+  for (const candidate of candidates) {
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) {
+      return candidate;
+    }
+  }
+
+  return undefined;
 }
 
 /**
@@ -30,7 +34,7 @@ export function getMinimumInstallmentAmount(
  * (from `banknSystemID`) alongside all original properties, without mutating the input object.
  */
 export function normalizeInstallmentBank(bank: InstallmentBank): NormalizedInstallmentBank {
-  if (bank == null || typeof bank !== 'object') {
+  if (bank == null || typeof bank !== 'object' || Array.isArray(bank)) {
     return {
       minimumInstallmentAmount: undefined,
       bankSystemId: undefined,

@@ -264,6 +264,50 @@
       }
     },
     {
+      "id": "oq-e06-2-update-link",
+      "description": "PUT api/v2/payment-link/{paymentLinkId} wraps fields in { paymentLink } without currency and returns HTTP 200 { message, data }",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v2/payment-link/PL-TEST-REDACTED-1",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment link updated successfully",
+        "data": {
+          "_id": "507f1f77bcf86cd799439011",
+          "paymentLinkId": "PL-TEST-REDACTED-1",
+          "merchantId": "MID-TEST-REDACTED",
+          "description": "SDK Probe Simple Link Updated",
+          "currency": "EGP",
+          "totalAmount": 120,
+          "paymentType": "simple",
+          "state": "submitted",
+          "isManualCapture": false,
+          "isDeleted": false
+        }
+      }
+    },
+    {
+      "id": "oq-e06-2-delete-link",
+      "description": "DELETE api/v2/payment-link/{paymentLinkId} returns HTTP 200 { message } after 1 attempt (0 retries)",
+      "method": "DELETE",
+      "host": "api",
+      "path": "/v2/payment-link/PL-TEST-REDACTED-1",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment link deleted successfully"
+      }
+    },
+    {
       "id": "oq-e06-3-customer-create",
       "description": "POST api/v2/customers returns HTTP 201 { body, message }",
       "method": "POST",
@@ -421,6 +465,22 @@
       },
       "responseBody": {
         "message": "\"id\" with value \"C-TEST-REDACTED\" fails to match the valid mongo id pattern"
+      }
+    },
+    {
+      "id": "oq-e06-3-customer-delete",
+      "description": "DELETE api/v2/customers/{_id} returns HTTP 200 { message } after 1 attempt (0 retries)",
+      "method": "DELETE",
+      "host": "api",
+      "path": "/v2/customers/507f1f77bcf86cd799439001",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Customer deleted successfully"
       }
     },
     {

@@ -175,6 +175,22 @@ describe('OQ-E06 recorded live wire contracts offline replay (oq-e06-links-custo
       paymentLinkIds: ['PL-TEST-REDACTED-1'],
     });
     expect(reshared.data).toMatchObject({ totalProcessed: 1, ignoredCount: 1 });
+
+    const updateClient = createReplayClient(findCase(oqE06, 'oq-e06-2-update-link'));
+    const updated = await updateClient.paymentLinks.update('PL-TEST-REDACTED-1', {
+      totalAmount: 120,
+      description: 'SDK Probe Simple Link Updated',
+      paymentType: 'simple',
+      state: 'submitted',
+      isManualCapture: false,
+      customer: { name: 'Test Customer' },
+    });
+    expect(updated.message).toBe('Payment link updated successfully');
+    expect(updated.data.totalAmount).toBe(120);
+
+    const deleteClient = createReplayClient(findCase(oqE06, 'oq-e06-2-delete-link'));
+    const deleted = await deleteClient.paymentLinks.delete('PL-TEST-REDACTED-1');
+    expect(deleted.message).toBe('Payment link deleted successfully');
   });
 
   it('replays OQ-E06-3 Customers create, double-wrapped update, top-level paymentLinks, auditLogs, and C-... rejection fixtures', async () => {
@@ -216,6 +232,10 @@ describe('OQ-E06 recorded live wire contracts offline replay (oq-e06-links-custo
     expect(badIdErr).toBeInstanceOf(KashierValidationError);
     expect((badIdErr as KashierValidationError).httpStatus).toBe(400);
     expect((badIdErr as KashierValidationError).message).toMatch(/mongo id/i);
+
+    const deleteCustomerClient = createReplayClient(findCase(oqE06, 'oq-e06-3-customer-delete'));
+    const deletedCustomer = await deleteCustomerClient.customers.delete('507f1f77bcf86cd799439001');
+    expect(deletedCustomer.message).toBe('Customer deleted successfully');
   });
 
   it('replays OQ-E06-4 unwrapped exchange-rate HTTP 200 and HTTP 503 failure envelope fixtures', async () => {

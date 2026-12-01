@@ -943,7 +943,23 @@ describe('client.sessions.getStatus', () => {
       fetch,
     });
 
-    for (const badId of ['', '   ', '.', '..', ' . ', ' .. ', null, undefined, 123]) {
+    for (const badId of [
+      '',
+      '   ',
+      '.',
+      '..',
+      ' . ',
+      ' .. ',
+      '../admin',
+      'sess/../other',
+      'sess\\id',
+      'sess\u0000id',
+      'sess\nid',
+      'sess\ud800id',
+      null,
+      undefined,
+      123,
+    ]) {
       await expect(client.sessions.getStatus(badId as string)).rejects.toBeInstanceOf(
         KashierConfigError,
       );

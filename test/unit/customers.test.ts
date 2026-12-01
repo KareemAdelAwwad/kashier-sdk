@@ -250,6 +250,10 @@ describe('client.customers resource', () => {
     expect(updated.body.name).toBe('John Updated');
     expect(updated.message).toBe('Customer updated successfully');
     expect(calls[3]?.method).toBe('PUT');
+    expect(calls[3]?.body).toEqual({
+      name: 'John Updated',
+      preferredCommunicationChannel: 'email',
+    });
     expect(calls[3]?.headers.has('idempotency-key')).toBe(false);
 
     // 5. delete
@@ -289,7 +293,11 @@ describe('client.customers resource', () => {
     expect(exported.message).toBe('Export scheduled');
     const exportUrl = new URL(calls[7]?.url ?? '');
     expect(exportUrl.pathname).toBe('/v2/customers/export-async');
+    expect(exportUrl.searchParams.get('search')).toBe('John');
+    expect(exportUrl.searchParams.get('sortBy')).toBe('emailAddress');
     expect(exportUrl.searchParams.get('sortType')).toBe('1');
+    expect(exportUrl.searchParams.get('startDate')).toBe('2026-06-01');
+    expect(exportUrl.searchParams.get('endDate')).toBe('2026-06-30');
 
     // 9. exportBatch
     const batch = await client.customers.exportBatch({

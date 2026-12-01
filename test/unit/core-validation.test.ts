@@ -80,11 +80,23 @@ describe('src/core/validation primitives', () => {
       }
     });
 
-    it('allows slashes only when allowSlashes: true while still rejecting dots, control chars, and lone surrogates', () => {
+    it('allows slashes only when allowSlashes: true while still rejecting dots, embedded traversal, backslashes, control chars, and lone surrogates', () => {
       expect(requirePathSegment('ORD/2026#1', 'orderId', { allowSlashes: true })).toBe(
         'ORD/2026#1',
       );
-      for (const bad of ['', '  ', '.', '..', 'bad\u0000id', 'bad\ud800id']) {
+      for (const bad of [
+        '',
+        '  ',
+        '.',
+        '..',
+        '../admin',
+        'a/../b',
+        'a/./b',
+        'foo\\bar',
+        'foo\\..\\bar',
+        'bad\u0000id',
+        'bad\ud800id',
+      ]) {
         expect(() => requirePathSegment(bad, 'orderId', { allowSlashes: true })).toThrow(
           KashierConfigError,
         );
@@ -113,6 +125,8 @@ describe('src/core/validation primitives', () => {
         `ftp://example.com/${secret}`,
         `https://example.com/a b?token=${secret}`,
         `https://example.com/\n${secret}`,
+        `https://example.com/hook\r\n`,
+        `\thttps://example.com/hook`,
         `https:///missing-host/${secret}`,
         `https%3A%2F%2Fexample.com%2F${secret}`,
       ]) {
@@ -213,6 +227,7 @@ describe('src/core/validation primitives', () => {
       const date = new Date('2026-06-15T12:30:00.000Z');
       expect(serializeIsoDate(date, 'startDate')).toBe('2026-06-15T12:30:00.000Z');
       expect(serializeIsoDate('  2026-06-15  ', 'startDate')).toBe('2026-06-15');
+      expect(serializeIsoDate('0050-06-15', 'startDate')).toBe('0050-06-15');
       expect(serializeIsoDate('2026-06-15T12:30:00+02:00', 'startDate')).toBe(
         '2026-06-15T12:30:00+02:00',
       );

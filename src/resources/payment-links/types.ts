@@ -105,6 +105,11 @@ export interface PaymentLinkInvoiceItem {
 export interface PaymentLinkCustomer {
   readonly name?: string | undefined;
   readonly id?: string | undefined;
+  /**
+   * Customer email address.
+   * Note (`OQ-E06-1`): live `POST /v2/payment-link` rejects `customer.emailAddress` with HTTP 400;
+   * pass it on `createAndShare()` or read it from responses.
+   */
   readonly emailAddress?: string | undefined;
   readonly phoneNumber?: string | undefined;
 }
@@ -233,6 +238,10 @@ export interface CreatePaymentLinkParams {
  */
 export interface UpdatePaymentLinkParams {
   readonly totalAmount?: number | undefined;
+  /**
+   * @deprecated Live `PUT /v2/payment-link/{paymentLinkId}` rejects `paymentLink.currency` with HTTP 400 (`OQ-E06-2`).
+   * Omit `currency` when updating an existing payment link.
+   */
   readonly currency?: PaymentLinkCurrency | undefined;
   readonly customer?: PaymentLinkCustomer | undefined;
   readonly description?: string | undefined;
@@ -372,9 +381,28 @@ export interface PaymentLinkMessageResponse {
 }
 
 /**
- * Open aggregate counters returned by `client.paymentLinks.getStatistics()`.
+ * Live aggregate counter fields returned inside `PaymentLinkStatisticsResponse.statistics` (`OQ-E06-2`).
  */
-export type PaymentLinkStatisticsResponse = Record<string, unknown>;
+export interface PaymentLinkStatisticsCounters {
+  readonly totalPaymentLinks?: number | undefined;
+  readonly paidCount?: number | undefined;
+  readonly unpaidCount?: number | undefined;
+  readonly overdueCount?: number | undefined;
+  readonly expiredCount?: number | undefined;
+  readonly cancelledCount?: number | undefined;
+  readonly outstandingCount?: number | undefined;
+  readonly totalPaidAmount?: number | undefined;
+  readonly [key: string]: unknown;
+}
+
+/**
+ * Aggregate counters returned by `client.paymentLinks.getStatistics()` (`OQ-E06-2`).
+ */
+export interface PaymentLinkStatisticsResponse {
+  readonly message?: string | undefined;
+  readonly statistics?: PaymentLinkStatisticsCounters | undefined;
+  readonly [key: string]: unknown;
+}
 
 /**
  * Response envelope returned by `client.paymentLinks.listEvents()`.

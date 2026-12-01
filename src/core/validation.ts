@@ -73,7 +73,18 @@ export function requirePathSegment(
       `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
     );
   }
-  if (options?.allowSlashes !== true && /[/\\]/.test(trimmed)) {
+  if (/\\/.test(trimmed)) {
+    throw new KashierConfigError(
+      `Invalid ${fieldName}: path separators "/" and "\\" are not allowed.`,
+    );
+  }
+  if (options?.allowSlashes === true) {
+    if (trimmed.split('/').some((segment) => segment === '.' || segment === '..')) {
+      throw new KashierConfigError(
+        `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
+      );
+    }
+  } else if (trimmed.includes('/')) {
     throw new KashierConfigError(
       `Invalid ${fieldName}: path separators "/" and "\\" are not allowed.`,
     );
@@ -90,13 +101,13 @@ export function requirePathSegment(
  * Validates a raw `http://` or `https://` URL without whitespace or control characters.
  */
 export function requireHttpUrl(value: unknown, fieldName: string): string {
+  if (typeof value === 'string' && hasControlChars(value)) {
+    throw new KashierConfigError(
+      `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
+    );
+  }
   const trimmed = requireTrimmedString(value, fieldName);
-  if (
-    /\s/.test(trimmed) ||
-    hasControlChars(trimmed) ||
-    !/^https?:\/\//i.test(trimmed) ||
-    /^https?:\/\/[/\\]/i.test(trimmed)
-  ) {
+  if (/\s/.test(trimmed) || !/^https?:\/\//i.test(trimmed) || /^https?:\/\/[/\\]/i.test(trimmed)) {
     throw new KashierConfigError(
       `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
     );
@@ -122,13 +133,11 @@ export function requireHttpUrl(value: unknown, fieldName: string): string {
  * Validates a raw `https://` URL without whitespace or control characters.
  */
 export function requireHttpsUrl(value: unknown, fieldName: string): string {
+  if (typeof value === 'string' && hasControlChars(value)) {
+    throw new KashierConfigError(`Invalid ${fieldName}: must be a valid https:// URL.`);
+  }
   const trimmed = requireTrimmedString(value, fieldName);
-  if (
-    /\s/.test(trimmed) ||
-    hasControlChars(trimmed) ||
-    !/^https:\/\//i.test(trimmed) ||
-    /^https:\/\/[/\\]/i.test(trimmed)
-  ) {
+  if (/\s/.test(trimmed) || !/^https:\/\//i.test(trimmed) || /^https:\/\/[/\\]/i.test(trimmed)) {
     throw new KashierConfigError(`Invalid ${fieldName}: must be a valid https:// URL.`);
   }
   let parsed: URL;
@@ -237,7 +246,8 @@ export function serializeIsoDate(value: unknown, fieldName: string): string {
   const year = Number(match[1]);
   const month = Number(match[2]);
   const day = Number(match[3]);
-  const dateCheck = new Date(Date.UTC(year, month - 1, day));
+  const dateCheck = new Date(0);
+  dateCheck.setUTCFullYear(year, month - 1, day);
   if (
     month < 1 ||
     month > 12 ||

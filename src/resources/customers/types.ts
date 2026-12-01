@@ -279,18 +279,35 @@ export interface CustomerAuditLogsResponse {
 export interface CustomersResource {
   create(params: CreateCustomerParams, options?: RequestOptions): Promise<CustomerResponse>;
   list(params?: ListCustomersParams, options?: RequestOptions): Promise<CustomerListResponse>;
+  /**
+   * Retrieves a customer profile by MongoDB `_id`.
+   * Note (`OQ-E06-3`): Kashier rejects `customerId` (`C-...`) on `/v2/customers/{id}` with HTTP 400.
+   */
   get(id: string, options?: RequestOptions): Promise<CustomerDetailResponse>;
+  /**
+   * Replaces customer fields by MongoDB `_id` (passing `C-...` fails with HTTP 400; `OQ-E06-3`).
+   * Note: providing `customFields` replaces the stored array on Kashier.
+   */
   update(
     id: string,
     params: UpdateCustomerParams,
     options?: RequestOptions,
   ): Promise<CustomerResponse>;
+  /**
+   * Deletes a customer profile by MongoDB `_id` (passing `C-...` fails with HTTP 400; `OQ-E06-3`).
+   */
   delete(id: string, options?: RequestOptions): Promise<CustomerMessageResponse>;
+  /**
+   * Lists payment links for a customer by MongoDB `_id` (passing `C-...` fails with HTTP 400; `OQ-E06-3`).
+   */
   listPaymentLinks(
     id: string,
     params?: CustomerPaymentLinksParams,
     options?: RequestOptions,
   ): Promise<CustomerPaymentLinksResponse>;
+  /**
+   * Lists audit logs for a customer by MongoDB `_id` (passing `C-...` fails with HTTP 400; `OQ-E06-3`).
+   */
   listAuditLogs(
     id: string,
     params?: CustomerAuditLogsParams,

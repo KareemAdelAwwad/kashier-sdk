@@ -128,6 +128,7 @@ export type {
   PaymentLinkShareOperation,
   PaymentLinkSortType,
   PaymentLinkState,
+  PaymentLinkStatisticsCounters,
   PaymentLinkStatisticsParams,
   PaymentLinkStatisticsResponse,
   PaymentLinkStatus,

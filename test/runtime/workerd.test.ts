@@ -1281,7 +1281,20 @@ export default {
         if (reqUrl.endsWith('/v2/constants/banks')) {
           return new Response(
             JSON.stringify({
-              short: [{ code: 'CIB', name: 'CIB' }],
+              bankNames: [
+                {
+                  ar: 'البنك التجاري الدولي',
+                  en: 'Commercial International Bank',
+                  Abbreviation: 'CIB',
+                },
+              ],
+              banks: [
+                {
+                  'Bank Name': 'Commercial International Bank',
+                  Abbreviation: 'CIB',
+                  'Branch Code': 1,
+                },
+              ],
             }),
             { status: 200, headers: { 'content-type': 'application/json' } },
           );
@@ -1360,7 +1373,7 @@ export default {
         paymentType: 'simple',
         state: 'submitted',
         isManualCapture: false,
-        customer: { name: 'Worker Customer', emailAddress: 'wrk@example.com' },
+        customer: { name: 'Worker Customer' },
       });
       const fetchedLink = await client.paymentLinks.get('PL-WRK-1');
 
@@ -1407,7 +1420,7 @@ export default {
         listedCustomersCount: listedCustomers.body.customers.length,
         createdLinkId: createdLink.data?.paymentLinkId,
         fetchedLinkExchangeAvail: fetchedLink.exchangeRateServiceAvailable,
-        banksShortCode: banks.short?.[0]?.code,
+        banksShortCode: banks.bankNames?.[0]?.Abbreviation,
         feesValue: fees.fees,
         exchangeRateSuccess: rate.success,
         exchangeRateEgp: rate.rates.EGP,

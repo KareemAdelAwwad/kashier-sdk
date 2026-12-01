@@ -22,7 +22,13 @@ const VALID_FEE_INTERACTION_SOURCES: ReadonlySet<string> = new Set<FeeInteractio
 function serializePositiveAmount(value: unknown, fieldName: string): string {
   if (typeof value === 'number') {
     const valid = requirePositiveFiniteNumber(value, fieldName);
-    return String(valid);
+    const serialized = String(valid);
+    if (!POSITIVE_DECIMAL_PATTERN.test(serialized)) {
+      throw new KashierConfigError(
+        `Invalid ${fieldName}: must be a positive finite number or positive decimal string without scientific notation.`,
+      );
+    }
+    return serialized;
   }
   if (typeof value === 'string') {
     const trimmed = requireTrimmedString(value, fieldName);

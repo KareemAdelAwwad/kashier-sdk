@@ -227,6 +227,12 @@ describe('scripts/audit-dist.mjs AST analyzer and dist verifier', () => {
       'createPaymentLinksResource',
       'createCustomersResource$1',
       'createReferenceResource2',
+      'requirePathSegment',
+      'requireHttpUrl$1',
+      'requireHttpsUrl',
+      'requireChargeCurrency',
+      'serializeIsoDate2',
+      'validateDateRange',
     ];
 
     for (const factoryName of e06FactoryProbes) {

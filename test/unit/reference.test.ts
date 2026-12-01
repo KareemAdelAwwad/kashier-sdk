@@ -400,6 +400,9 @@ describe('client.reference resource', () => {
       () => client.reference.getInstallmentPlans({ amount: 1000, cardBin: '   ' }),
       () => client.reference.getInstallmentPlans({ amount: 1000, fiId: 'FI-1', mid: '   ' }),
       () => client.reference.getInstallmentPlans({ amount: 1000, fiId: 'FI-1', clientType: '   ' }),
+      // Scientific-notation numeric amounts rejected consistently with string inputs
+      () => client.reference.calculateFees({ amount: 1e-7, interactionSource: 'ECOMMERCE' }),
+      () => client.reference.getInstallmentBanks({ amount: 1e21 }),
     ];
 
     for (const run of cases) {
@@ -448,11 +451,37 @@ describe('client.reference resource', () => {
     expect(getMinimumInstallmentAmount(step2Group)).toBe(750);
     expect(client.reference.getMinimumInstallmentAmount(step2Group)).toBe(750);
 
-    // Nullish, missing, and non-finite inputs return undefined without throwing
+    // Nullish, missing, negative, array, and non-finite inputs return undefined without throwing;
+    // null/NaN minimunInstallmentAmount falls back to 'Minimum installment amount'
     expect(getMinimumInstallmentAmount(null)).toBeUndefined();
     expect(getMinimumInstallmentAmount(undefined)).toBeUndefined();
     expect(client.reference.getMinimumInstallmentAmount(null)).toBeUndefined();
     expect(getMinimumInstallmentAmount({})).toBeUndefined();
+    expect(getMinimumInstallmentAmount({ minimunInstallmentAmount: -500 })).toBeUndefined();
+    expect(
+      // biome-ignore lint/suspicious/noExplicitAny: runtime resilience test
+      getMinimumInstallmentAmount([500] as any),
+    ).toBeUndefined();
+    expect(
+      getMinimumInstallmentAmount({
+        // biome-ignore lint/suspicious/noExplicitAny: runtime fallback test
+        minimunInstallmentAmount: null as any,
+        'Minimum installment amount': 650,
+      }),
+    ).toBe(650);
+    expect(
+      getMinimumInstallmentAmount({
+        minimunInstallmentAmount: Number.NaN,
+        'Minimum installment amount': 700,
+      }),
+    ).toBe(700);
+    expect(
+      // biome-ignore lint/suspicious/noExplicitAny: runtime resilience test
+      normalizeInstallmentBank([] as any),
+    ).toEqual({
+      minimumInstallmentAmount: undefined,
+      bankSystemId: undefined,
+    });
     expect(getMinimumInstallmentAmount({ minimunInstallmentAmount: Number.NaN })).toBeUndefined();
     expect(
       getMinimumInstallmentAmount({ minimunInstallmentAmount: Number.POSITIVE_INFINITY }),

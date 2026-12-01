@@ -140,7 +140,13 @@ function serializeAmountRangeBound(
 ): { readonly raw: string; readonly numeric: number } {
   if (typeof value === 'number') {
     const num = requireNonNegativeFiniteNumber(value, fieldName);
-    return { raw: String(num), numeric: num };
+    const raw = String(num);
+    if (!NON_NEGATIVE_DECIMAL_PATTERN.test(raw)) {
+      throw new KashierConfigError(
+        `Invalid ${fieldName}: must be a non-negative finite number or numeric string without scientific notation.`,
+      );
+    }
+    return { raw, numeric: num };
   }
   if (typeof value === 'string') {
     const trimmed = requireTrimmedString(value, fieldName);

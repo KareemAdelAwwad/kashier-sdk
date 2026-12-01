@@ -1,11 +1,7 @@
-import {
-  isPlainRecord,
-  KashierApiError,
-  KashierConfigError,
-  redactObject,
-} from '../../core/errors';
+import { isPlainRecord, KashierApiError, redactObject } from '../../core/errors';
 import type { HttpClient } from '../../core/http';
 import type { MerchantCredentials, RequestOptions } from '../../core/types';
+import { requirePathSegment } from '../../core/validation';
 import {
   parseRedirectParams,
   type RedirectCallbackInput,
@@ -22,7 +18,7 @@ import type {
   SessionAgreementBase,
   SessionsResource,
 } from './types';
-import { requireTrimmedString, serializeCreateSessionBody, serializeListQuery } from './validation';
+import { serializeCreateSessionBody, serializeListQuery } from './validation';
 
 export type {
   KashierIframeMerchantStoreRedirectParams,
@@ -123,12 +119,7 @@ export function createSessionsResource(
     sessionId: string,
     options?: RequestOptions,
   ): Promise<PaymentSessionDetails> => {
-    const trimmedSessionId = requireTrimmedString(sessionId, 'sessionId');
-    if (trimmedSessionId === '.' || trimmedSessionId === '..') {
-      throw new KashierConfigError(
-        'Invalid sessionId: path traversal segments "." and ".." are not allowed.',
-      );
-    }
+    const trimmedSessionId = requirePathSegment(sessionId, 'sessionId', { allowSlashes: true });
     const path = `/v3/payment/sessions/${encodeURIComponent(trimmedSessionId)}/payment`;
     const response = await http.request<unknown>({
       method: 'GET',

@@ -262,8 +262,16 @@ describe('client.paymentLinks resource', () => {
     const listUrl = new URL(calls[2]?.url ?? '');
     expect(listUrl.pathname).toBe('/v2/payment-link');
     expect(listUrl.searchParams.get('currency')).toBe('USD_VIRTUAL');
+    expect(listUrl.searchParams.get('state')).toBe('submitted');
+    expect(listUrl.searchParams.get('paymentStatus')).toBe('UNPAID');
+    expect(listUrl.searchParams.get('paymentType')).toBe('ITEMIZED');
+    expect(listUrl.searchParams.get('startDueDate')).toBe('2026-01-01');
+    expect(listUrl.searchParams.get('endDueDate')).toBe('2026-12-31');
+    expect(listUrl.searchParams.get('startDate')).toBe('2026-01-01T00:00:00.000Z');
+    expect(listUrl.searchParams.get('endDate')).toBe('2026-12-31T23:59:59.000Z');
     expect(listUrl.searchParams.get('startAmountRange')).toBe('10');
     expect(listUrl.searchParams.get('endAmountRange')).toBe('500.50');
+    expect(listUrl.searchParams.get('search')).toBe('PL-1000000001');
     expect(listUrl.searchParams.get('page')).toBe('1');
     expect(listUrl.searchParams.get('limit')).toBe('20');
 
@@ -276,6 +284,10 @@ describe('client.paymentLinks resource', () => {
     const updated = await client.paymentLinks.update('PL-1000000001', {
       description: 'Updated Invoice',
       totalAmount: 55,
+      customer: { name: '  Jane Updated  ', phoneNumber: ' 01000000000 ' },
+      paymentType: 'professional',
+      state: 'submitted',
+      isManualCapture: true,
       dueDate: undefined,
       labels: ['updated'],
     });
@@ -286,6 +298,10 @@ describe('client.paymentLinks resource', () => {
       paymentLink: {
         description: 'Updated Invoice',
         totalAmount: 55,
+        customer: { name: 'Jane Updated', phoneNumber: '01000000000' },
+        paymentType: 'professional',
+        state: 'submitted',
+        isManualCapture: true,
         labels: ['updated'],
       },
     });
@@ -361,13 +377,39 @@ describe('client.paymentLinks resource', () => {
     const exportUrl = new URL(calls[10]?.url ?? '');
     expect(calls[10]?.method).toBe('POST');
     expect(exportUrl.pathname).toBe('/v2/payment-link/export');
+    expect(exportUrl.searchParams.get('page')).toBe('1');
+    expect(exportUrl.searchParams.get('limit')).toBe('50');
     expect(exportUrl.searchParams.get('sortBy')).toBe('creationDate');
     expect(exportUrl.searchParams.get('sortType')).toBe('-1');
+    expect(exportUrl.searchParams.get('paymentType')).toBe('FIXED_AMOUNT');
+    expect(exportUrl.searchParams.get('paymentStatus')).toBe('PAID');
+    expect(exportUrl.searchParams.get('currency')).toBe('EGP');
+    expect(exportUrl.searchParams.get('startDate')).toBe('2026-01-01');
+    expect(exportUrl.searchParams.get('endDate')).toBe('2026-12-31');
     expect(exportUrl.searchParams.get('endDueDate')).toBe('2027-01-01');
+    expect(exportUrl.searchParams.get('startAmountRange')).toBe('0');
+    expect(exportUrl.searchParams.get('endAmountRange')).toBe('1000');
+    expect(exportUrl.searchParams.get('search')).toBe('PL-');
     expect(calls[10]?.body).toBeUndefined();
 
-    // Every single one of the 11 calls uses raw secretKey auth and zero Idempotency-Key
-    expect(calls).toHaveLength(11);
+    // 12. createAndShare with phoneNumber only (SMS delivery, no emailAddress)
+    const smsShared = await client.paymentLinks.createAndShare({
+      totalAmount: 100,
+      currency: 'EGP',
+      customer: { name: 'Jane Doe', phoneNumber: ' 01000000000 ' },
+      description: 'SMS Invoice',
+      paymentType: 'simple',
+      state: 'submitted',
+      isManualCapture: false,
+    });
+    expect(smsShared.data.paymentLinkId).toBe('PL-1000000001');
+    expect((calls[11]?.body as Record<string, unknown> | undefined)?.customer).toEqual({
+      name: 'Jane Doe',
+      phoneNumber: '01000000000',
+    });
+
+    // Every single one of the 12 calls uses raw secretKey auth and zero Idempotency-Key
+    expect(calls).toHaveLength(12);
     for (const call of calls) {
       expect(call.headers.get('authorization')).toBe(TEST_SECRET);
       expect(call.headers.get('authorization')).not.toMatch(/^Bearer /i);
@@ -601,6 +643,8 @@ describe('client.paymentLinks resource', () => {
       // update invalid inputs
       () => client.paymentLinks.update('PL-1', {}),
       () => client.paymentLinks.update('PL-1', { description: undefined }),
+      () => client.paymentLinks.list({ startAmountRange: 1e-7 }),
+      () => client.paymentLinks.list({ endAmountRange: 1e21 }),
       () =>
         client.paymentLinks.update('PL-1', {
           invoiceItems: [{ description: 'A', unitPrice: 10, quantity: 1, subTotal: 10 }],

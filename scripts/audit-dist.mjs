@@ -41,7 +41,7 @@ const WEBHOOKS_FORBIDDEN_STRING_MARKERS = [
 ];
 
 const FORBIDDEN_HTTP_IDENTIFIER_REGEX =
-  /^(?:HttpClient|createSessionsResource|createOrdersResource|createTokensResource|createCustomerTokenOps|createMerchantTokenOps|createPayWithTokenOp|createWebhooksResource|createPaymentLinksResource|createCustomersResource|createReferenceResource)[\w$]*$/;
+  /^(?:HttpClient|createSessionsResource|createOrdersResource|createTokensResource|createCustomerTokenOps|createMerchantTokenOps|createPayWithTokenOp|createWebhooksResource|createPaymentLinksResource|createCustomersResource|createReferenceResource|requirePathSegment|requireHttpUrl|requireHttpsUrl|requireChargeCurrency|serializeIsoDate|validateDateRange)[\w$]*$/;
 const KASHIER_CLASS_IDENTIFIER_REGEX = /^Kashier(?:\$\d+|\d+)?$/;
 const GLOBAL_OBJECT_NAMES = new Set(['globalThis', 'global', 'window', 'self']);
 

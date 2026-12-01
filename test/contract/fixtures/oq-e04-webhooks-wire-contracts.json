@@ -6,6 +6,12 @@
   "generatedAt": "2026-11-30T19:30:17.000Z",
   "hosts": ["api"],
   "status": "verified",
+  "observationStatuses": {
+    "OQ-E04-1": "verified",
+    "OQ-E04-2": "account_gated",
+    "OQ-E04-3": "unsupported",
+    "OQ-E04-4": "unsupported"
+  },
   "observedShape": "OQ-E04-1: GET /v2/webhooks and GET /v2/webhooks/events both return HTTP 200 { body: [...], message } transport wrappers (not raw top-level arrays); GET /v2/webhooks returns both live and test hooks with id (not _id) and mixed string + { event, channel } events entries; GET /v2/webhooks/events returns 9 entries (IN_TRANSIT absent). OQ-E04-2: POST/PUT/DELETE /v2/webhooks and POST /v2/webhooks/records/{id}/resend currently return HTTP 400 { error: { cause }, messages: { en, ar }, status: 'FAILURE' } ('Webhook changes are temporarily disabled. Existing webhooks keep working.'). OQ-E04-3 & OQ-E04-4: GET /v2/webhooks/records/{transaction,transfer}/{id} and POST /v2/webhooks/{id}/test currently return Express HTTP 404 HTML ('Cannot GET/POST ...') on test-api.kashier.io.",
   "resolutionStrategy": "OQ-E04-2 mutations are currently gated by Kashier's sandbox HTTP 400 maintenance kill-switch ('Webhook changes are temporarily disabled') and OQ-E04-3/OQ-E04-4 delivery-records and /test routes currently return Express HTTP 404 HTML (undeployed on test-api.kashier.io). SDK types preserve raw-faithful AD-5 contracts (DeleteWebhookResponse = Record<string, unknown>, optional _id?/id? on WebhookDeliveryRecord, OpenAPI TestWebhookResponse), and test/integration/webhooks.sandbox.test.ts automatically exercises the full 200 CRUD + delivery-records + /test paths (with try/finally cleanup) once Kashier enables sandbox mutations and deploys those routes.",
   "cases": [

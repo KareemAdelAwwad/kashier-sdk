@@ -36,15 +36,18 @@ module_layout:
     - path: "src/webhooks/types.ts"
       responsibility: "Readonly constants, webhook verification inputs/options, PaymentWebhookEvent (with cardToken/agreementId for E05), PayoutWebhookEvent, VerifiedWebhookEvent union, and PayoutFinalityAssessment types."
       imports: ["../types/common (type-only)"]
+    - path: "src/webhooks/shared.ts"
+      responsibility: "Private UTF-8/JSON decode (ignoreBOM: true), API-key trim, HEX_64_REGEX signature header validation, prototype/duplicate-key/own-primitive guards, and requiredSignedFields validation (never re-exported from src/webhooks/index.ts or src/index.ts)."
+      imports: ["../core/crypto", "../core/errors", "./types"]
     - path: "src/webhooks/payment.ts"
       responsibility: "Constant-time payment webhook verification (verifyPaymentWebhook, parsePaymentWebhook): fatal UTF-8 decode, sorted data.signatureKeys, strict RFC 3986 value-only encoding (%20, %7C, !'()*), mandatory signed-field presence guard, ignored data.hash."
-      imports: ["../core/crypto", "../core/errors", "./types"]
+      imports: ["../core/crypto", "../core/errors", "./shared", "./types"]
     - path: "src/webhooks/payout.ts"
       responsibility: "Constant-time payout webhook verification (verifyPayoutWebhook, parsePayoutWebhook) over flat unsorted/unencoded signatureKeys with transferApiKey, plus pure synchronous getPayoutFinalityStatus and isPayoutFinal helpers."
-      imports: ["../core/crypto", "../core/errors", "./types"]
+      imports: ["../core/crypto", "../core/errors", "./shared", "./types"]
     - path: "src/webhooks/dispatch.ts"
-      responsibility: "Unified mixed-endpoint payload discriminator and verifier (verifyWebhook, parseWebhook) routing payment vs. payout shapes to paymentApiKey vs. transferApiKey."
-      imports: ["../core/errors", "./payment", "./payout", "./types"]
+      responsibility: "Unified mixed-endpoint payload discriminator and verifier (verifyWebhook, parseWebhook) validating signature before JSON decode and routing payment vs. payout shapes to paymentApiKey vs. transferApiKey."
+      imports: ["../core/errors", "./payment", "./payout", "./shared", "./types"]
     - path: "src/webhooks/index.ts"
       responsibility: "Subpath export kashier-sdk/webhooks: standalone verifiers, finality helpers, constants, types, and KashierError/KashierConfigError/KashierSignatureError. Strictly zero HttpClient or src/resources/* imports."
       imports: ["../core/errors", "../core/types (type-only)", "./dispatch", "./payment", "./payout", "./types"]
@@ -57,7 +60,7 @@ module_layout:
     - path: "src/resources/webhooks/index.ts"
       responsibility: "Internal createWebhooksResource(http, credentials) factory (never exported from src/index.ts), 9 /v2/webhooks HTTP routes, client-bound verification/finality methods, Object.freeze<WebhooksResource>, and barrel re-exports of management types."
       imports: ["../../core/errors", "../../core/http", "../../core/types", "../../webhooks", "./types", "./validation"]
-  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/webhooks/index.ts -> {types.ts, validation.ts, src/webhooks/index.ts} -> src/webhooks/{dispatch,payment,payout,types}.ts -> src/core/{crypto,errors,types} + src/types/common.ts"
+  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/webhooks/index.ts -> {types.ts, validation.ts, src/webhooks/index.ts} -> src/webhooks/{dispatch,payment,payout,shared,types}.ts -> src/core/{crypto,errors,types} + src/types/common.ts"
   subpath_isolation_invariant: "src/webhooks/index.ts and its transitive closure must NEVER import src/core/http.ts, src/core/auth.ts, src/client.ts, or any file under src/resources/."
   file_size_target: "<= ~500 lines per source file"
 
@@ -518,6 +521,9 @@ packaging_and_ci_hardening:
       - "dist/webhooks.d.mts"
       - "dist/webhooks.d.cts"
   package_json:
+    types_versions:
+      "*":
+        webhooks: ["./dist/webhooks.d.cts"]
     exports_subpath:
       "./webhooks":
         import:

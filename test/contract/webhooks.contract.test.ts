@@ -85,6 +85,7 @@ describe('Webhooks /v2/webhooks management offline contract tests (R3)', () => {
         return new Response(
           JSON.stringify({
             data: [],
+            detail: `echo ${paymentApiKey} ${transferApiKey}`,
             secretKey,
             paymentApiKey,
             transferApiKey,
@@ -151,6 +152,7 @@ describe('Webhooks /v2/webhooks management offline contract tests (R3)', () => {
         }
         expect(caught.rawBody).toEqual({
           data: [],
+          detail: 'echo [REDACTED] [REDACTED]',
           secretKey: '[REDACTED]',
           paymentApiKey: '[REDACTED]',
           transferApiKey: '[REDACTED]',
@@ -158,6 +160,33 @@ describe('Webhooks /v2/webhooks management offline contract tests (R3)', () => {
           'x-kashier-signature': '[REDACTED]',
         });
       }
+    }
+
+    // Malformed { body: null } and { body: {} } on list / listEvents also throw KashierApiError(200)
+    for (const badWrapped of [
+      { body: null, message: 'OK' },
+      { body: { id: 'wh_1' }, message: 'OK' },
+    ]) {
+      const wrappedClient = new Kashier({
+        merchantId: 'MID-TEST-REDACTED',
+        secretKey,
+        paymentApiKey,
+        transferApiKey,
+        mode: 'test',
+        fetch: (async () =>
+          new Response(JSON.stringify(badWrapped), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          })) as unknown as typeof globalThis.fetch,
+      });
+      await expect(wrappedClient.webhooks.list()).rejects.toMatchObject({
+        name: 'KashierApiError',
+        httpStatus: 200,
+      });
+      await expect(wrappedClient.webhooks.listEvents()).rejects.toMatchObject({
+        name: 'KashierApiError',
+        httpStatus: 200,
+      });
     }
   });
 
@@ -217,9 +246,12 @@ describe('Webhooks /v2/webhooks management offline contract tests (R3)', () => {
       isActive: false,
     });
 
-    // 4. Partial update stripping undefined headers while keeping defined ones
+    // 4. Partial update stripping undefined headers while keeping defined ones + valid url/events/mode
     await liveClient.webhooks.update('wh_created_1', {
       name: 'Renamed Hook',
+      url: '  https://merchant.example.com/hooks/v2  ',
+      events: [' pay ', 'capture'],
+      mode: 'test',
       headers: { 'X-Keep': 'yes', 'X-Drop': undefined },
     });
 
@@ -260,6 +292,9 @@ describe('Webhooks /v2/webhooks management offline contract tests (R3)', () => {
     expect(calls[3]?.url).toBe('https://api.kashier.io/v2/webhooks/wh_created_1');
     expect(calls[3]?.body).toEqual({
       name: 'Renamed Hook',
+      url: 'https://merchant.example.com/hooks/v2',
+      events: ['pay', 'capture'],
+      mode: 'test',
       headers: { 'X-Keep': 'yes' },
     });
 
@@ -921,11 +956,13 @@ describe('Webhooks OQ-E04-1..OQ-E04-4 live wire fixture replay (AD-5 / OKR-3)', 
       isActive: true,
     };
 
+    const transferApiKey = 'oq_e04_wrapped_transfer_key';
     let malformedPayload: unknown;
     const client = new Kashier({
       merchantId: 'MID-TEST-REDACTED',
       secretKey,
       paymentApiKey,
+      transferApiKey,
       mode: 'test',
       fetch: (async () => {
         if (malformedPayload !== undefined) {
@@ -952,9 +989,9 @@ describe('Webhooks OQ-E04-1..OQ-E04-4 live wire fixture replay (AD-5 / OKR-3)', 
     expect(updated).toEqual(wrappedWebhook);
 
     const malformedBodies: unknown[] = [
-      [secretKey, paymentApiKey],
-      { body: null, message: 'OK' },
-      { body: [secretKey] },
+      [secretKey, paymentApiKey, transferApiKey],
+      { body: null, message: `bad ${paymentApiKey} ${transferApiKey}` },
+      { body: [secretKey, paymentApiKey, transferApiKey], message: 'bad' },
     ];
 
     for (const payload of malformedBodies) {
@@ -980,8 +1017,42 @@ describe('Webhooks OQ-E04-1..OQ-E04-4 live wire fixture replay (AD-5 / OKR-3)', 
           const serialized = JSON.stringify(caught.toJSON());
           expect(serialized).not.toContain(secretKey);
           expect(serialized).not.toContain(paymentApiKey);
+          expect(serialized).not.toContain(transferApiKey);
         }
       }
+    }
+
+    // 204 No Content on delete resolves {}, malformed 200 on delete/records/resend/test throws scrubbed KashierApiError(200)
+    const noContentClient = new Kashier({
+      merchantId: 'MID-TEST-REDACTED',
+      secretKey,
+      paymentApiKey,
+      transferApiKey,
+      mode: 'test',
+      fetch: (async () =>
+        new Response(null, { status: 204 })) as unknown as typeof globalThis.fetch,
+    });
+    expect(await noContentClient.webhooks.delete('wh_204')).toEqual({});
+
+    const badRecordsClient = new Kashier({
+      merchantId: 'MID-TEST-REDACTED',
+      secretKey,
+      paymentApiKey,
+      transferApiKey,
+      mode: 'test',
+      fetch: (async () =>
+        new Response(JSON.stringify({ body: 'not-array', note: paymentApiKey }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        })) as unknown as typeof globalThis.fetch,
+    });
+    for (const invoke of [
+      () => badRecordsClient.webhooks.listTransactionRecords('tx_1'),
+      () => badRecordsClient.webhooks.listTransferRecords('tr_1'),
+      () => badRecordsClient.webhooks.resendRecord('rec_1'),
+      () => badRecordsClient.webhooks.test('wh_1'),
+    ]) {
+      await expect(invoke()).rejects.toMatchObject({ name: 'KashierApiError', httpStatus: 200 });
     }
   });
 

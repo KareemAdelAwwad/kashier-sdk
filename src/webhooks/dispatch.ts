@@ -6,6 +6,7 @@ import {
   assertVerificationInput,
   decodeAndParseRawBody,
   resolveRequiredSignedFields,
+  validateSignatureHeader,
 } from './shared';
 import {
   DEFAULT_REQUIRED_PAYMENT_SIGNED_FIELDS,
@@ -69,6 +70,7 @@ export async function parseWebhook(
   }
   const { paymentRequiredFields, payoutRequiredFields } = resolveUnifiedOptions(options);
   const verifiedInput = assertVerificationInput(input);
+  const validSignature = validateSignatureHeader(verifiedInput.signature);
   const parsed = decodeAndParseRawBody(verifiedInput.rawBody);
 
   const isPaymentShape =
@@ -86,7 +88,7 @@ export async function parseWebhook(
     const paymentApiKey = assertTrimmedApiKey(keys.paymentApiKey, 'paymentApiKey');
     const event = await parseDecodedPaymentWebhook(
       parsed,
-      verifiedInput.signature,
+      validSignature,
       paymentApiKey,
       paymentRequiredFields,
     );
@@ -97,7 +99,7 @@ export async function parseWebhook(
     const transferApiKey = assertTrimmedApiKey(keys.transferApiKey, 'transferApiKey');
     const event = await parseDecodedPayoutWebhook(
       parsed,
-      verifiedInput.signature,
+      validSignature,
       transferApiKey,
       payoutRequiredFields,
     );

@@ -40,7 +40,7 @@ function assertNoCredentialLeak(value: unknown, secrets: readonly string[]): voi
       ? `${value.message}\n${value.stack ?? ''}\n${JSON.stringify(jsonPayload)}`
       : value instanceof Error
         ? `${value.name}: ${value.message}\n${value.stack ?? ''}`
-        : JSON.stringify(value);
+        : (JSON.stringify(value) ?? String(value));
 
   for (const secret of secrets) {
     expect(serialized.includes(secret), 'Secret leaked in integration error payload').toBe(false);
@@ -195,11 +195,18 @@ describe.skipIf(!hasSandboxCredentials)(
           const sampleTxId =
             recentTxs.body[0]?.transactionId ?? recentTxs.body[0]?.id ?? recentTxs.body[0]?._id;
           if (sampleTxId !== undefined) {
-            const liveRecords = await client.webhooks.listTransactionRecords(sampleTxId);
-            expect(Array.isArray(liveRecords.body)).toBe(true);
-            const firstRecord = liveRecords.body?.[0];
-            if (firstRecord !== undefined) {
-              expect(typeof (firstRecord._id ?? firstRecord.id)).toBe('string');
+            try {
+              const liveRecords = await client.webhooks.listTransactionRecords(sampleTxId);
+              expect(Array.isArray(liveRecords.body)).toBe(true);
+              const firstRecord = liveRecords.body?.[0];
+              if (firstRecord !== undefined) {
+                expect(typeof (firstRecord._id ?? firstRecord.id)).toBe('string');
+              }
+            } catch (lookupErr) {
+              assertNoCredentialLeak(lookupErr, activeSecrets);
+              if (!(lookupErr instanceof KashierNotFoundError)) {
+                throw lookupErr;
+              }
             }
           }
         } catch (err) {
@@ -316,7 +323,11 @@ describe.skipIf(!hasSandboxCredentials)(
           }
         } finally {
           if (createdWebhookId !== undefined && !deleted) {
-            await client.webhooks.delete(createdWebhookId);
+            try {
+              await client.webhooks.delete(createdWebhookId);
+            } catch (cleanupErr) {
+              assertNoCredentialLeak(cleanupErr, activeSecrets);
+            }
           }
         }
 

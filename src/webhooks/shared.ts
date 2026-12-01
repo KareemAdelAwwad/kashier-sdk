@@ -8,7 +8,7 @@ const FORBIDDEN_PROPERTY_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
-const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true });
+const UTF8_FATAL_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export function assertTrimmedApiKey(value: unknown, keyName: string): string {
   if (typeof value !== 'string') {
@@ -38,7 +38,7 @@ export function resolveRequiredSignedFields(
         `Invalid ${optionName}: every field name must be a non-empty string.`,
       );
     }
-    if (FORBIDDEN_PROPERTY_KEYS.has(field)) {
+    if (FORBIDDEN_PROPERTY_KEYS.has(field) || FORBIDDEN_PROPERTY_KEYS.has(field.trim())) {
       throw new KashierConfigError(`Invalid ${optionName}: forbidden property name.`);
     }
   }
@@ -132,6 +132,7 @@ export function validateSignatureKeysArray(
       { code: 'MALFORMED_PAYLOAD' },
     );
   }
+  const seen = new Set<string>();
   for (const key of keys) {
     if (typeof key !== 'string' || key.trim().length === 0 || FORBIDDEN_PROPERTY_KEYS.has(key)) {
       throw new KashierSignatureError(
@@ -139,6 +140,13 @@ export function validateSignatureKeysArray(
         { code: 'MALFORMED_PAYLOAD' },
       );
     }
+    if (seen.has(key)) {
+      throw new KashierSignatureError(
+        'Malformed webhook payload: signatureKeys contains duplicate keys.',
+        { code: 'MALFORMED_PAYLOAD' },
+      );
+    }
+    seen.add(key);
     if (!isOwnPrimitive(target, key)) {
       throw new KashierSignatureError(
         'Malformed webhook payload: every field in signatureKeys must reference an own primitive property.',

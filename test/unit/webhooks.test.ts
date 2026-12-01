@@ -616,6 +616,89 @@ describe('payout webhook verification (verifyPayoutWebhook & parsePayoutWebhook)
       }),
     ).toBe(true);
 
+    // Empty {} options still enforce default requiredSignedFields; invalid options throw KashierConfigError
+    await expect(
+      parsePayoutWebhook({ rawBody: downgradedRaw, signature: downgradedSig }, transferKey, {}),
+    ).rejects.toMatchObject({
+      name: 'KashierSignatureError',
+      code: 'MISSING_SIGNED_FIELDS',
+    });
+    for (const badOpts of [
+      'bad',
+      [],
+      { requiredSignedFields: 'status' },
+      { requiredSignedFields: ['__proto__'] },
+      { requiredSignedFields: [' constructor '] },
+    ]) {
+      expect(
+        await verifyPayoutWebhook(
+          { rawBody: downgradedRaw, signature: downgradedSig },
+          transferKey,
+          badOpts as never,
+        ),
+      ).toBe(false);
+      await expect(
+        parsePayoutWebhook(
+          { rawBody: downgradedRaw, signature: downgradedSig },
+          transferKey,
+          badOpts as never,
+        ),
+      ).rejects.toBeInstanceOf(KashierConfigError);
+    }
+
+    // Duplicate signatureKeys, non-string status, and BOM-prefixed bytes fail closed
+    const dupPayout = {
+      ...singlePayoutPayload,
+      signatureKeys: ['status', 'status', 'amount', 'merchantId'],
+    };
+    const dupSig = signPayoutOracle(dupPayout, transferKey);
+    await expect(
+      parsePayoutWebhook({ rawBody: JSON.stringify(dupPayout), signature: dupSig }, transferKey),
+    ).rejects.toMatchObject({ name: 'KashierSignatureError', code: 'MALFORMED_PAYLOAD' });
+
+    const numericStatusPayout = {
+      ...singlePayoutPayload,
+      status: 200,
+    };
+    const numericStatusSig = signPayoutOracle(numericStatusPayout, transferKey);
+    await expect(
+      parsePayoutWebhook(
+        { rawBody: JSON.stringify(numericStatusPayout), signature: numericStatusSig },
+        transferKey,
+        { requiredSignedFields: [] },
+      ),
+    ).rejects.toMatchObject({ name: 'KashierSignatureError', code: 'MALFORMED_PAYLOAD' });
+
+    const bomBytes = new Uint8Array([
+      0xef,
+      0xbb,
+      0xbf,
+      ...new TextEncoder().encode(JSON.stringify(singlePayoutPayload)),
+    ]);
+    await expect(
+      parsePayoutWebhook(
+        { rawBody: bomBytes, signature: signPayoutOracle(singlePayoutPayload, transferKey) },
+        transferKey,
+      ),
+    ).rejects.toMatchObject({ name: 'KashierSignatureError', code: 'MALFORMED_PAYLOAD' });
+
+    // Throwing getter & unbounded/secret status on getPayoutFinalityStatus never throw or echo ksk_
+    const throwingInput = Object.defineProperty({}, 'openForReturn', {
+      enumerable: true,
+      get() {
+        throw new Error('getter boom');
+      },
+    }) as never;
+    expect(getPayoutFinalityStatus(throwingInput).outcome).toBe('unknown');
+    expect(isPayoutFinal(throwingInput)).toBe(false);
+
+    const longUnknown = getPayoutFinalityStatus({
+      status: `ksk_test_leaked_token_${'X'.repeat(100)}`,
+    });
+    expect(longUnknown.outcome).toBe('unknown');
+    expect(longUnknown.reason).not.toContain('ksk_test_');
+    expect(longUnknown.reason.length).toBeLessThan(140);
+
     // Blank transferApiKey -> KashierConfigError on parse*, false on verify*
     expect(
       await verifyPayoutWebhook({ rawBody: downgradedRaw, signature: downgradedSig }, '   '),
@@ -981,6 +1064,26 @@ describe('unified mixed-endpoint dispatch (verifyWebhook & parseWebhook)', () =>
     ).rejects.toMatchObject({
       name: 'KashierSignatureError',
       code: 'UNKNOWN_PAYLOAD_SHAPE',
+    });
+
+    // Unsigned or malformed-hex payload must fail with MISSING_SIGNATURE / INVALID_HEX before JSON parse or key lookup
+    await expect(
+      parseWebhook(
+        { rawBody: '{"signatureKeys":[]}', signature: undefined },
+        { paymentApiKey: OFFICIAL_PAYMENT_KEY },
+      ),
+    ).rejects.toMatchObject({
+      name: 'KashierSignatureError',
+      code: 'MISSING_SIGNATURE',
+    });
+    await expect(
+      parseWebhook(
+        { rawBody: '{invalid', signature: 'not-hex' },
+        { paymentApiKey: OFFICIAL_PAYMENT_KEY },
+      ),
+    ).rejects.toMatchObject({
+      name: 'KashierSignatureError',
+      code: 'INVALID_HEX',
     });
 
     // Malformed JSON

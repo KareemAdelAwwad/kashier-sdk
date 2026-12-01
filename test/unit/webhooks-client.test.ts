@@ -553,6 +553,8 @@ describe('Pre-flight validation for /v2/webhooks management methods (R3)', () =>
       () =>
         client.webhooks.update('wh-1', { url: `http://insecure.example.com/${secretUrlToken}` }),
       () => client.webhooks.update('wh-1', { url: 'https://' }),
+      () => client.webhooks.update('wh-1', { url: 'https:///path' }),
+      () => client.webhooks.update('wh-1', { url: 'https://example.com/\r\nhook' }),
       () => client.webhooks.update('wh-1', { events: [] }),
       // biome-ignore lint/suspicious/noExplicitAny: intentional runtime validation test
       () => client.webhooks.update('wh-1', { mode: 'prod' as any }),
@@ -560,10 +562,13 @@ describe('Pre-flight validation for /v2/webhooks management methods (R3)', () =>
       () => client.webhooks.update('wh-1', { isActive: 1 as any }),
       // biome-ignore lint/suspicious/noExplicitAny: intentional runtime validation test
       () => client.webhooks.update('wh-1', { headers: { 'X-Bad': null as any } }),
+      () => client.webhooks.update('wh-1', { headers: { 'X-Bad\r\n': '1' } }),
+      () => client.webhooks.update('wh-1', { headers: { 'X-Bad': 'a\nb' } }),
+      () => client.webhooks.update('wh-1', { headers: { 'X-Dup': '1', ' X-Dup ': '2' } }),
     ];
 
     const invalidPathIdCalls: Array<() => Promise<unknown>> = [];
-    for (const badId of ['', '   ', '.', '..']) {
+    for (const badId of ['', '   ', '.', '..', 'bad\nid', 'bad\ud800id']) {
       invalidPathIdCalls.push(
         () => client.webhooks.delete(badId),
         () => client.webhooks.listTransactionRecords(badId),
@@ -618,7 +623,7 @@ describe('Pre-flight validation for /v2/webhooks management methods (R3)', () =>
     expect(fetchCalls).toBe(0);
   });
 
-  it('exposes all 13 management types cleanly from root src/index.ts with forward-compatible unions', () => {
+  it('exposes all 15 management types cleanly from root src/index.ts with forward-compatible unions', () => {
     // Compile-time + structural verification of root type exports
     const eventLiteral: WebhookSubscriptionEvent = WEBHOOK_SUBSCRIBABLE_EVENTS[0];
     const forwardEvent: WebhookSubscriptionEvent = 'future.custom_event';

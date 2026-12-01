@@ -1,5 +1,10 @@
 import { verifyHmacSha256Hex } from '../core/crypto';
-import { isPlainRecord, KashierConfigError, KashierSignatureError } from '../core/errors';
+import {
+  isPlainRecord,
+  KashierConfigError,
+  KashierSignatureError,
+  scrubString,
+} from '../core/errors';
 import {
   assertRequiredSignedFieldsPresent,
   assertTrimmedApiKey,
@@ -64,6 +69,13 @@ export async function parseDecodedPayoutWebhook(
   if (typeof parsed.event === 'string' && isPlainRecord(parsed.data)) {
     throw new KashierSignatureError(
       'Malformed payout webhook payload: expected a flat payout object, not a payment { event, data } envelope.',
+      { code: 'MALFORMED_PAYLOAD' },
+    );
+  }
+
+  if (typeof parsed.status !== 'string' || parsed.status.trim().length === 0) {
+    throw new KashierSignatureError(
+      'Malformed payout webhook payload: status must be a non-empty string.',
       { code: 'MALFORMED_PAYLOAD' },
     );
   }
@@ -162,9 +174,25 @@ export function getPayoutFinalityStatus(input: PayoutFinalityInput): PayoutFinal
     };
   }
 
-  const rawStatus = input.status;
+  let rawStatus: unknown;
+  let rawOpenForReturn: unknown;
+  try {
+    rawStatus = input.status;
+    rawOpenForReturn = input.openForReturn;
+  } catch {
+    return {
+      outcome: 'unknown',
+      isFinal: false,
+      isSettledFinal: false,
+      isReturnable: false,
+      status: undefined,
+      openForReturn: undefined,
+      reason: 'Failed to read payout finality properties.',
+    };
+  }
+
   const status = typeof rawStatus === 'string' ? rawStatus.trim() : undefined;
-  const openForReturn = typeof input.openForReturn === 'boolean' ? input.openForReturn : undefined;
+  const openForReturn = typeof rawOpenForReturn === 'boolean' ? rawOpenForReturn : undefined;
 
   if (status === undefined || status.length === 0) {
     return {
@@ -179,7 +207,7 @@ export function getPayoutFinalityStatus(input: PayoutFinalityInput): PayoutFinal
   }
 
   if (status === 'TRANSFERRED') {
-    if (input.openForReturn === false) {
+    if (openForReturn === false) {
       return {
         outcome: 'final_transferred',
         isFinal: true,
@@ -199,7 +227,7 @@ export function getPayoutFinalityStatus(input: PayoutFinalityInput): PayoutFinal
       status,
       openForReturn,
       reason:
-        input.openForReturn === true
+        openForReturn === true
           ? "Payout status 'TRANSFERRED' is still open for return (openForReturn === true); not final."
           : "Payout status 'TRANSFERRED' lacks explicit openForReturn === false; failing closed as returnable.",
     };
@@ -229,6 +257,7 @@ export function getPayoutFinalityStatus(input: PayoutFinalityInput): PayoutFinal
     };
   }
 
+  const safeStatus = scrubString(status.slice(0, 64));
   return {
     outcome: 'unknown',
     isFinal: false,
@@ -236,7 +265,7 @@ export function getPayoutFinalityStatus(input: PayoutFinalityInput): PayoutFinal
     isReturnable: false,
     status,
     openForReturn,
-    reason: `Unrecognized payout status '${status}'; failing closed.`,
+    reason: `Unrecognized payout status '${safeStatus}'; failing closed.`,
   };
 }
 

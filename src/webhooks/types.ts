@@ -2,7 +2,7 @@ import type { ChargeCurrency } from '../types/common';
 
 /**
  * Default mandatory fields that must be covered by `data.signatureKeys` when
- * verifying a Kashier payment webhook (`AD-23`).
+ * verifying a Kashier payment webhook (`AD-25`).
  *
  * Prevents signature-downgrade attacks where an attacker submits an altered
  * `signatureKeys` subset omitting critical settlement fields. Override via

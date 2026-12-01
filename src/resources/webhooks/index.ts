@@ -84,18 +84,19 @@ function unwrapArrayResponse<T>(
   );
 }
 
-function unwrapWebhookObject(
+function unwrapObjectResponse<T>(
   response: unknown,
   endpoint: string,
+  label: string,
   secrets: readonly string[],
-): Webhook {
+): T {
   if (isPlainRecord(response)) {
     if (Object.hasOwn(response, 'body')) {
       if (isPlainRecord(response.body)) {
-        return response.body as unknown as Webhook;
+        return response.body as unknown as T;
       }
       throw new KashierApiError(
-        'Malformed webhook response: expected a plain object "body" property.',
+        `Malformed ${label} response: expected a plain object "body" property.`,
         {
           httpStatus: 200,
           endpoint,
@@ -103,13 +104,31 @@ function unwrapWebhookObject(
         },
       );
     }
-    return response as unknown as Webhook;
+    return response as unknown as T;
   }
-  throw new KashierApiError('Malformed webhook response: expected a JSON object.', {
+  throw new KashierApiError(`Malformed ${label} response: expected a JSON object.`, {
     httpStatus: 200,
     endpoint,
     rawBody: redactObject(response, secrets),
   });
+}
+
+function unwrapDeliveryRecordsResponse(
+  response: unknown,
+  endpoint: string,
+  secrets: readonly string[],
+): WebhookDeliveryRecordsResponse {
+  if (isPlainRecord(response) && (response.body === undefined || Array.isArray(response.body))) {
+    return response as unknown as WebhookDeliveryRecordsResponse;
+  }
+  throw new KashierApiError(
+    'Malformed webhook delivery records response: expected a JSON object with an optional array "body" property.',
+    {
+      httpStatus: 200,
+      endpoint,
+      rawBody: redactObject(response, secrets),
+    },
+  );
 }
 
 /**
@@ -154,7 +173,7 @@ export function createWebhooksResource(
       options,
     });
 
-    return unwrapWebhookObject(response, 'POST /v2/webhooks', secrets);
+    return unwrapObjectResponse<Webhook>(response, 'POST /v2/webhooks', 'webhook', secrets);
   };
 
   const listEvents = async (
@@ -195,7 +214,7 @@ export function createWebhooksResource(
       options,
     });
 
-    return unwrapWebhookObject(response, `PUT ${path}`, secrets);
+    return unwrapObjectResponse<Webhook>(response, `PUT ${path}`, 'webhook', secrets);
   };
 
   const deleteWebhook = async (
@@ -203,14 +222,26 @@ export function createWebhooksResource(
     options?: RequestOptions,
   ): Promise<DeleteWebhookResponse> => {
     const trimmedId = requirePathId(webhookId, 'webhookId');
-    return http.request<DeleteWebhookResponse>({
+    const path = `/v2/webhooks/${encodeURIComponent(trimmedId)}`;
+    const response = await http.request<unknown>({
       method: 'DELETE',
       host: 'api',
-      path: `/v2/webhooks/${encodeURIComponent(trimmedId)}`,
+      path,
       auth: 'secretKey',
       responseType: 'json',
       options,
     });
+    if (response === undefined) {
+      return {};
+    }
+    if (!isPlainRecord(response)) {
+      throw new KashierApiError('Malformed delete webhook response: expected a JSON object.', {
+        httpStatus: 200,
+        endpoint: `DELETE ${path}`,
+        rawBody: redactObject(response, secrets),
+      });
+    }
+    return response;
   };
 
   const listTransactionRecords = async (
@@ -218,14 +249,16 @@ export function createWebhooksResource(
     options?: RequestOptions,
   ): Promise<WebhookDeliveryRecordsResponse> => {
     const trimmedId = requirePathId(transactionId, 'transactionId');
-    return http.request<WebhookDeliveryRecordsResponse>({
+    const path = `/v2/webhooks/records/transaction/${encodeURIComponent(trimmedId)}`;
+    const response = await http.request<unknown>({
       method: 'GET',
       host: 'api',
-      path: `/v2/webhooks/records/transaction/${encodeURIComponent(trimmedId)}`,
+      path,
       auth: 'secretKey',
       responseType: 'json',
       options,
     });
+    return unwrapDeliveryRecordsResponse(response, `GET ${path}`, secrets);
   };
 
   const listTransferRecords = async (
@@ -233,14 +266,16 @@ export function createWebhooksResource(
     options?: RequestOptions,
   ): Promise<WebhookDeliveryRecordsResponse> => {
     const trimmedId = requirePathId(transferId, 'transferId');
-    return http.request<WebhookDeliveryRecordsResponse>({
+    const path = `/v2/webhooks/records/transfer/${encodeURIComponent(trimmedId)}`;
+    const response = await http.request<unknown>({
       method: 'GET',
       host: 'api',
-      path: `/v2/webhooks/records/transfer/${encodeURIComponent(trimmedId)}`,
+      path,
       auth: 'secretKey',
       responseType: 'json',
       options,
     });
+    return unwrapDeliveryRecordsResponse(response, `GET ${path}`, secrets);
   };
 
   const resendRecord = async (
@@ -248,14 +283,21 @@ export function createWebhooksResource(
     options?: RequestOptions,
   ): Promise<ResendWebhookRecordResponse> => {
     const trimmedId = requirePathId(recordId, 'recordId');
-    return http.request<ResendWebhookRecordResponse>({
+    const path = `/v2/webhooks/records/${encodeURIComponent(trimmedId)}/resend`;
+    const response = await http.request<unknown>({
       method: 'POST',
       host: 'api',
-      path: `/v2/webhooks/records/${encodeURIComponent(trimmedId)}/resend`,
+      path,
       auth: 'secretKey',
       responseType: 'json',
       options,
     });
+    return unwrapObjectResponse<ResendWebhookRecordResponse>(
+      response,
+      `POST ${path}`,
+      'resend webhook record',
+      secrets,
+    );
   };
 
   const test = async (
@@ -265,15 +307,22 @@ export function createWebhooksResource(
   ): Promise<TestWebhookResponse> => {
     const trimmedId = requirePathId(webhookId, 'webhookId');
     const body = serializeTestWebhookBody(params);
-    return http.request<TestWebhookResponse>({
+    const path = `/v2/webhooks/${encodeURIComponent(trimmedId)}/test`;
+    const response = await http.request<unknown>({
       method: 'POST',
       host: 'api',
-      path: `/v2/webhooks/${encodeURIComponent(trimmedId)}/test`,
+      path,
       auth: 'secretKey',
       responseType: 'json',
       body,
       options,
     });
+    return unwrapObjectResponse<TestWebhookResponse>(
+      response,
+      `POST ${path}`,
+      'test webhook',
+      secrets,
+    );
   };
 
   const verifyPayment = (

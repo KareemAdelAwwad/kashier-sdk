@@ -1,8 +1,10 @@
 import fs from 'node:fs';
 import { builtinModules } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseSync } from 'rolldown/experimental';
 
-const requiredFiles = [
+export const REQUIRED_DIST_FILES = [
   'index.mjs',
   'index.cjs',
   'index.d.mts',
@@ -13,252 +15,28 @@ const requiredFiles = [
   'webhooks.d.cts',
 ];
 
-for (const file of requiredFiles) {
-  if (!fs.existsSync(path.join('dist', file))) {
-    console.error(`Missing dist/${file}`);
-    process.exit(1);
-  }
-}
-
-const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
-if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
-  console.error('Runtime dependencies must be empty');
-  process.exit(1);
-}
-
 const BUILTIN_SET = new Set(
   builtinModules.flatMap((mod) =>
     mod.startsWith('node:') ? [mod, mod.slice(5)] : [mod, `node:${mod}`],
   ),
 );
 
-const REGEX_PRECEDING_KEYWORDS = new Set([
-  'return',
-  'throw',
-  'case',
-  'delete',
-  'void',
-  'typeof',
-  'in',
-  'instanceof',
-  'new',
-  'yield',
-  'await',
-  'of',
-  'else',
-  'do',
-]);
-
-/**
- * Strips JS comments (and optionally replaces static string/template chunks with empty
- * literals while preserving recursively sanitized `${...}` interpolations) and respects
- * string literals, nested template expressions, and regex literals (e.g. `/[!'()*]/g`).
- */
-function sanitizeJsSlice(source, startIndex, stripStrings, stopAtClosingBrace) {
-  let out = '';
-  let i = startIndex;
-  const len = source.length;
-  let canStartRegex = true;
-  let braceDepth = 0;
-
-  while (i < len) {
-    const ch = source[i];
-    const next = source[i + 1];
-
-    if (stopAtClosingBrace) {
-      if (ch === '{') {
-        braceDepth++;
-        out += ch;
-        canStartRegex = true;
-        i++;
-        continue;
-      }
-      if (ch === '}') {
-        if (braceDepth === 0) {
-          return { out, nextIndex: i + 1 };
-        }
-        braceDepth--;
-        out += ch;
-        canStartRegex = true;
-        i++;
-        continue;
-      }
-    }
-
-    // Line comment
-    if (ch === '/' && next === '/') {
-      i += 2;
-      while (i < len && source[i] !== '\n') {
-        i++;
-      }
-      out += ' ';
-      continue;
-    }
-
-    // Block comment
-    if (ch === '/' && next === '*') {
-      i += 2;
-      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
-        i++;
-      }
-      i += 2;
-      out += ' ';
-      continue;
-    }
-
-    // Regex literal
-    if (ch === '/' && canStartRegex) {
-      let j = i + 1;
-      let inClass = false;
-      while (j < len) {
-        const c = source[j];
-        if (c === '\\') {
-          j += 2;
-          continue;
-        }
-        if (c === '[') {
-          inClass = true;
-        } else if (c === ']') {
-          inClass = false;
-        } else if (c === '/' && !inClass) {
-          j++;
-          while (j < len && /[a-z]/i.test(source[j])) {
-            j++;
-          }
-          break;
-        } else if (c === '\n') {
-          break;
-        }
-        j++;
-      }
-      out += stripStrings ? '/_/' : source.slice(i, j);
-      i = j;
-      canStartRegex = false;
-      continue;
-    }
-
-    // Single or double quoted string
-    if (ch === '"' || ch === "'") {
-      const quote = ch;
-      let j = i + 1;
-      while (j < len && source[j] !== quote) {
-        if (source[j] === '\\') {
-          j += 2;
-          continue;
-        }
-        j++;
-      }
-      j = Math.min(j + 1, len);
-      out += stripStrings ? '""' : source.slice(i, j);
-      i = j;
-      canStartRegex = false;
-      continue;
-    }
-
-    // Template literal: recursively sanitize `${...}` expressions while optionally stripping static chunks
-    if (ch === '`') {
-      out += '`';
-      let j = i + 1;
-      while (j < len) {
-        const c = source[j];
-        if (c === '\\') {
-          if (!stripStrings) {
-            out += source.slice(j, Math.min(j + 2, len));
-          }
-          j += 2;
-          continue;
-        }
-        if (c === '`') {
-          out += '`';
-          j++;
-          break;
-        }
-        if (c === '$' && source[j + 1] === '{') {
-          out += '${';
-          const expr = sanitizeJsSlice(source, j + 2, stripStrings, true);
-          out += expr.out;
-          out += '}';
-          j = expr.nextIndex;
-          continue;
-        }
-        if (!stripStrings) {
-          out += c;
-        }
-        j++;
-      }
-      i = j;
-      canStartRegex = false;
-      continue;
-    }
-
-    // Identifier / keyword
-    if (/[A-Za-z_$]/.test(ch)) {
-      let j = i + 1;
-      while (j < len && /[\w$]/.test(source[j])) {
-        j++;
-      }
-      const word = source.slice(i, j);
-      out += word;
-      i = j;
-      canStartRegex = REGEX_PRECEDING_KEYWORDS.has(word);
-      continue;
-    }
-
-    // Number
-    if (/\d/.test(ch)) {
-      let j = i + 1;
-      while (j < len && /[\w.]/.test(source[j])) {
-        j++;
-      }
-      out += source.slice(i, j);
-      i = j;
-      canStartRegex = false;
-      continue;
-    }
-
-    // Whitespace preserves canStartRegex
-    if (/\s/.test(ch)) {
-      out += ch;
-      i++;
-      continue;
-    }
-
-    // Punctuation
-    out += ch;
-    canStartRegex = ch !== ')' && ch !== ']';
-    i++;
-  }
-
-  return { out, nextIndex: i };
-}
-
-function sanitizeJs(source, stripStrings = false) {
-  return sanitizeJsSlice(source, 0, stripStrings, false).out;
-}
-
-const SPECIFIER_PATTERNS = [
-  /(?:^|[;{}])\s*(?:import|export)(?:\s+type)?(?:\s*\*\s*(?:as\s+[\w$]+\s*)?|\s*\{[^}]*\}|\s+[\w$]+(?:\s*,\s*(?:\*\s*as\s+[\w$]+|\{[^}]*\}))?)\s*from\s*['"]([^'"]+)['"]/gm,
-  /(?:^|[;{}])\s*import\s*['"]([^'"]+)['"]/gm,
-  /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
-  /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+const WEBHOOKS_FORBIDDEN_STRING_MARKERS = [
+  { label: '/v3/payment/ endpoint', regex: /\/v3\/payment\// },
+  { label: '/v3/orders/ endpoint', regex: /\/v3\/orders\// },
+  { label: '/v2/aggregator/ endpoint', regex: /\/v2\/aggregator\// },
+  { label: '/v2/webhooks endpoint', regex: /\/v2\/webhooks\b/ },
+  { label: 'test-api.kashier.io host', regex: /test-api\.kashier\.io/ },
+  { label: 'test-fep.kashier.io host', regex: /test-fep\.kashier\.io/ },
+  { label: 'api.kashier.io host', regex: /\bapi\.kashier\.io/ },
+  { label: 'fep.kashier.io host', regex: /\bfep\.kashier\.io/ },
 ];
 
-function extractModuleSpecifiers(commentStrippedSource) {
-  const specifiers = [];
-  for (const pattern of SPECIFIER_PATTERNS) {
-    pattern.lastIndex = 0;
-    let match = pattern.exec(commentStrippedSource);
-    while (match !== null) {
-      if (match[1]) {
-        specifiers.push(match[1]);
-      }
-      match = pattern.exec(commentStrippedSource);
-    }
-  }
-  return specifiers;
-}
+const FORBIDDEN_HTTP_IDENTIFIER_REGEX = /^(?:HttpClient|createWebhooksResource)[\w$]*$/;
+const KASHIER_CLASS_IDENTIFIER_REGEX = /^Kashier(?:\$\d+|\d+)?$/;
+const GLOBAL_OBJECT_NAMES = new Set(['globalThis', 'global', 'window', 'self']);
 
-function isNodeBuiltinSpecifier(specifier) {
+export function isNodeBuiltinSpecifier(specifier) {
   if (specifier.startsWith('node:')) {
     return true;
   }
@@ -272,71 +50,213 @@ function isNodeBuiltinSpecifier(specifier) {
   return false;
 }
 
-function walk(dir) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const fullPath = path.join(dir, entry.name);
-    if (entry.isDirectory()) {
-      walk(fullPath);
+function getStaticStringValue(node) {
+  if (!node || typeof node !== 'object') {
+    return undefined;
+  }
+  if (node.type === 'Literal' && typeof node.value === 'string') {
+    return node.value;
+  }
+  if (
+    node.type === 'TemplateLiteral' &&
+    Array.isArray(node.expressions) &&
+    node.expressions.length === 0 &&
+    Array.isArray(node.quasis) &&
+    node.quasis.length === 1
+  ) {
+    return node.quasis[0]?.value?.cooked ?? node.quasis[0]?.value?.raw;
+  }
+  return undefined;
+}
+
+function isProcessExpression(node) {
+  let current = node;
+  while (
+    current &&
+    (current.type === 'ParenthesizedExpression' || current.type === 'ChainExpression')
+  ) {
+    current = current.expression;
+  }
+  if (!current || typeof current !== 'object') {
+    return false;
+  }
+  if (current.type === 'Identifier' && current.name === 'process') {
+    return true;
+  }
+  if (
+    current.type === 'MemberExpression' &&
+    !current.computed &&
+    current.property?.type === 'Identifier' &&
+    current.property.name === 'process' &&
+    current.object?.type === 'Identifier' &&
+    GLOBAL_OBJECT_NAMES.has(current.object.name)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function walkAst(node, visitor) {
+  if (!node || typeof node !== 'object') {
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      walkAst(item, visitor);
+    }
+    return;
+  }
+  if (typeof node.type === 'string') {
+    visitor(node);
+  }
+  for (const key of Object.keys(node)) {
+    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc') {
       continue;
     }
-    if (!entry.isFile()) {
-      continue;
-    }
-
-    const contents = fs.readFileSync(fullPath, 'utf8');
-
-    if (/\.(mjs|cjs)$/.test(entry.name)) {
-      const noComments = sanitizeJs(contents, false);
-      const noCommentsOrStrings = sanitizeJs(contents, true);
-
-      if (/['"]node:[a-z]/.test(noComments)) {
-        console.error(`Forbidden node: import in ${fullPath}`);
-        process.exit(1);
-      }
-
-      for (const specifier of extractModuleSpecifiers(noComments)) {
-        if (isNodeBuiltinSpecifier(specifier)) {
-          console.error(`Forbidden Node built-in import "${specifier}" in ${fullPath}`);
-          process.exit(1);
-        }
-      }
-
-      if (
-        /\bprocess\s*\.\s*env\b/.test(noCommentsOrStrings) ||
-        /\bprocess\s*\[\s*['"]env['"]\s*\]/.test(noComments)
-      ) {
-        console.error(`Forbidden process.env access in ${fullPath}`);
-        process.exit(1);
-      }
-    }
-
-    if (/\.d\.(mts|cts)$/.test(entry.name)) {
-      const stripped = sanitizeJs(contents, false);
-      if (/\bany\b/.test(stripped)) {
-        console.error(`Forbidden any type in ${fullPath}`);
-        process.exit(1);
-      }
+    const child = node[key];
+    if (child && typeof child === 'object') {
+      walkAst(child, visitor);
     }
   }
 }
 
-walk('dist');
+/**
+ * Inspects a compiled JS/MJS/CJS file using Rolldown's OXC ESTree AST parser,
+ * avoiding hand-rolled regex-vs-division and string/template lexing edge cases.
+ */
+export function analyzeJsSource(source, filePath = 'chunk.mjs') {
+  const parsed = parseSync(filePath, source);
+  const specifiers = [];
+  const forbiddenNodeSpecifiers = [];
+  const forbiddenProcessEnv = [];
+  const webhooksForbiddenMatches = [];
 
-const WEBHOOKS_FORBIDDEN_MARKERS = [
-  { label: 'HttpClient', regex: /\bHttpClient\b/ },
-  {
-    label: 'Kashier client class',
-    regex: /\b(?:class\s+Kashier|(?:var|let|const)\s+Kashier\s*=\s*class)\b/,
-  },
-  { label: '/v3/payment/ endpoint', regex: /\/v3\/payment\// },
-  { label: '/v3/orders/ endpoint', regex: /\/v3\/orders\// },
-  { label: '/v2/aggregator/ endpoint', regex: /\/v2\/aggregator\// },
-  { label: '/v2/webhooks endpoint', regex: /\/v2\/webhooks\b/ },
-  { label: 'test-api.kashier.io host', regex: /test-api\.kashier\.io/ },
-  { label: 'test-fep.kashier.io host', regex: /test-fep\.kashier\.io/ },
-  { label: 'api.kashier.io host', regex: /\bapi\.kashier\.io/ },
-  { label: 'fep.kashier.io host', regex: /\bfep\.kashier\.io/ },
-];
+  function recordSpecifier(spec) {
+    specifiers.push(spec);
+    if (isNodeBuiltinSpecifier(spec)) {
+      forbiddenNodeSpecifiers.push(spec);
+    }
+  }
+
+  function checkForbiddenStringText(text) {
+    for (const { label, regex } of WEBHOOKS_FORBIDDEN_STRING_MARKERS) {
+      if (regex.test(text)) {
+        webhooksForbiddenMatches.push(label);
+      }
+    }
+  }
+
+  walkAst(parsed.program, (node) => {
+    // 1. Static import/export declarations
+    if (
+      (node.type === 'ImportDeclaration' ||
+        node.type === 'ExportNamedDeclaration' ||
+        node.type === 'ExportAllDeclaration') &&
+      node.source
+    ) {
+      const spec = getStaticStringValue(node.source);
+      if (spec !== undefined) {
+        recordSpecifier(spec);
+      }
+    }
+
+    // 2. Dynamic import(...)
+    if (node.type === 'ImportExpression' && node.source) {
+      const spec = getStaticStringValue(node.source);
+      if (spec !== undefined) {
+        recordSpecifier(spec);
+      } else if (
+        node.source.type === 'TemplateLiteral' &&
+        Array.isArray(node.source.quasis) &&
+        node.source.quasis[0]
+      ) {
+        const head = node.source.quasis[0].value?.cooked ?? node.source.quasis[0].value?.raw ?? '';
+        if (head.startsWith('node:')) {
+          forbiddenNodeSpecifiers.push(head);
+        }
+      }
+    }
+
+    // 3. CJS require(...)
+    if (
+      node.type === 'CallExpression' &&
+      node.callee?.type === 'Identifier' &&
+      node.callee.name === 'require' &&
+      Array.isArray(node.arguments) &&
+      node.arguments.length > 0
+    ) {
+      const arg0 = node.arguments[0];
+      const spec = getStaticStringValue(arg0);
+      if (spec !== undefined) {
+        recordSpecifier(spec);
+      } else if (arg0?.type === 'TemplateLiteral' && Array.isArray(arg0.quasis) && arg0.quasis[0]) {
+        const head = arg0.quasis[0].value?.cooked ?? arg0.quasis[0].value?.raw ?? '';
+        if (head.startsWith('node:')) {
+          forbiddenNodeSpecifiers.push(head);
+        }
+      }
+    }
+
+    // 4. Runtime process.env / process?.env / process['env'] / process[`env`]
+    if (node.type === 'MemberExpression' && isProcessExpression(node.object)) {
+      if (!node.computed && node.property?.type === 'Identifier' && node.property.name === 'env') {
+        forbiddenProcessEnv.push(source.slice(node.start, node.end));
+      } else if (node.computed && getStaticStringValue(node.property) === 'env') {
+        forbiddenProcessEnv.push(source.slice(node.start, node.end));
+      }
+    }
+
+    // 5. Webhooks subpath isolation markers (AST nodes only — comments are ignored)
+    if (node.type === 'Identifier' && FORBIDDEN_HTTP_IDENTIFIER_REGEX.test(node.name)) {
+      webhooksForbiddenMatches.push(node.name);
+    }
+    if (
+      (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') &&
+      node.id?.type === 'Identifier' &&
+      KASHIER_CLASS_IDENTIFIER_REGEX.test(node.id.name)
+    ) {
+      webhooksForbiddenMatches.push('Kashier client class');
+    }
+    if (
+      node.type === 'VariableDeclarator' &&
+      node.id?.type === 'Identifier' &&
+      KASHIER_CLASS_IDENTIFIER_REGEX.test(node.id.name) &&
+      node.init?.type === 'ClassExpression'
+    ) {
+      webhooksForbiddenMatches.push('Kashier client class');
+    }
+    if (node.type === 'Literal' && typeof node.value === 'string') {
+      checkForbiddenStringText(node.value);
+    }
+    if (node.type === 'TemplateElement') {
+      const text = node.value?.cooked ?? node.value?.raw ?? '';
+      checkForbiddenStringText(text);
+    }
+  });
+
+  return {
+    specifiers,
+    forbiddenNodeSpecifiers: [...new Set(forbiddenNodeSpecifiers)],
+    forbiddenProcessEnv: [...new Set(forbiddenProcessEnv)],
+    webhooksForbiddenMatches: [...new Set(webhooksForbiddenMatches)],
+  };
+}
+
+/**
+ * Inspects a TypeScript declaration file (.d.mts / .d.cts) for any exported `any` keyword.
+ */
+export function analyzeDtsSource(source, filePath = 'index.d.mts') {
+  const parsed = parseSync(filePath, source);
+  let anyCount = 0;
+
+  walkAst(parsed.program, (node) => {
+    if (node.type === 'TSAnyKeyword') {
+      anyCount++;
+    }
+  });
+
+  return { hasAny: anyCount > 0, anyCount };
+}
 
 function resolveRelativeChunk(fromFile, specifier) {
   const base = path.resolve(path.dirname(fromFile), specifier);
@@ -352,9 +272,10 @@ function resolveRelativeChunk(fromFile, specifier) {
   return undefined;
 }
 
-function auditWebhooksTransitiveIsolation(entryFiles) {
+export function auditWebhooksTransitiveIsolation(entryFiles, rootDir = process.cwd()) {
   const visited = new Set();
-  const queue = entryFiles.map((file) => path.resolve(file));
+  const errors = [];
+  const queue = entryFiles.map((file) => path.resolve(rootDir, file));
 
   while (queue.length > 0) {
     const currentFile = queue.shift();
@@ -364,27 +285,25 @@ function auditWebhooksTransitiveIsolation(entryFiles) {
     visited.add(currentFile);
 
     const contents = fs.readFileSync(currentFile, 'utf8');
-    const noComments = sanitizeJs(contents, false);
+    const analysis = analyzeJsSource(contents, currentFile);
+    const relPath = path.relative(rootDir, currentFile);
 
-    for (const { label, regex } of WEBHOOKS_FORBIDDEN_MARKERS) {
-      if (regex.test(noComments)) {
-        console.error(
-          `Subpath isolation failure: dist/webhooks transitive chunk ${path.relative(process.cwd(), currentFile)} references forbidden ${label}`,
-        );
-        process.exit(1);
-      }
+    for (const label of analysis.webhooksForbiddenMatches) {
+      errors.push(
+        `Subpath isolation failure: dist/webhooks transitive chunk ${relPath} references forbidden ${label}`,
+      );
     }
 
-    for (const specifier of extractModuleSpecifiers(noComments)) {
+    for (const specifier of analysis.specifiers) {
       if (!specifier.startsWith('./') && !specifier.startsWith('../')) {
         continue;
       }
       const resolved = resolveRelativeChunk(currentFile, specifier);
       if (resolved === undefined) {
-        console.error(
-          `Subpath isolation failure: unresolved relative import "${specifier}" in ${path.relative(process.cwd(), currentFile)}`,
+        errors.push(
+          `Subpath isolation failure: unresolved relative import "${specifier}" in ${relPath}`,
         );
-        process.exit(1);
+        continue;
       }
       if (!visited.has(resolved)) {
         queue.push(resolved);
@@ -392,14 +311,96 @@ function auditWebhooksTransitiveIsolation(entryFiles) {
     }
   }
 
-  return visited.size;
+  return { auditedWebhookFiles: visited.size, errors };
 }
 
-const auditedWebhookFiles = auditWebhooksTransitiveIsolation([
-  'dist/webhooks.mjs',
-  'dist/webhooks.cjs',
-]);
+export function auditDist(rootDir = process.cwd()) {
+  const errors = [];
+  const distDir = path.join(rootDir, 'dist');
 
-console.log(
-  `dist audit passed: 8 entry artifacts present, 0 node built-ins, 0 process.env, 0 exported any, 0 runtime deps, webhooks isolated (${auditedWebhookFiles} transitive files checked)`,
-);
+  for (const file of REQUIRED_DIST_FILES) {
+    if (!fs.existsSync(path.join(distDir, file))) {
+      errors.push(`Missing dist/${file}`);
+    }
+  }
+
+  const pkgPath = path.join(rootDir, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
+  if (pkg.dependencies && Object.keys(pkg.dependencies).length > 0) {
+    errors.push('Runtime dependencies must be empty');
+  }
+
+  function walk(dir) {
+    if (!fs.existsSync(dir)) {
+      return;
+    }
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const fullPath = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath);
+        continue;
+      }
+      if (!entry.isFile()) {
+        continue;
+      }
+
+      const relPath = path.relative(rootDir, fullPath);
+      const contents = fs.readFileSync(fullPath, 'utf8');
+
+      if (/\.(mjs|cjs)$/.test(entry.name)) {
+        const analysis = analyzeJsSource(contents, fullPath);
+        for (const specifier of analysis.forbiddenNodeSpecifiers) {
+          errors.push(`Forbidden Node built-in import "${specifier}" in ${relPath}`);
+        }
+        for (const expr of analysis.forbiddenProcessEnv) {
+          errors.push(`Forbidden process.env access (${expr}) in ${relPath}`);
+        }
+      }
+
+      if (/\.d\.(mts|cts)$/.test(entry.name)) {
+        const dts = analyzeDtsSource(contents, fullPath);
+        if (dts.hasAny) {
+          errors.push(`Forbidden any type in ${relPath}`);
+        }
+      }
+    }
+  }
+
+  walk(distDir);
+
+  let auditedWebhookFiles = 0;
+  if (
+    fs.existsSync(path.join(distDir, 'webhooks.mjs')) &&
+    fs.existsSync(path.join(distDir, 'webhooks.cjs'))
+  ) {
+    const isolation = auditWebhooksTransitiveIsolation(
+      ['dist/webhooks.mjs', 'dist/webhooks.cjs'],
+      rootDir,
+    );
+    auditedWebhookFiles = isolation.auditedWebhookFiles;
+    errors.push(...isolation.errors);
+  }
+
+  return {
+    ok: errors.length === 0,
+    errors,
+    auditedWebhookFiles,
+  };
+}
+
+const isMain =
+  process.argv[1] !== undefined &&
+  path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
+
+if (isMain) {
+  const result = auditDist(process.cwd());
+  if (!result.ok) {
+    for (const err of result.errors) {
+      console.error(err);
+    }
+    process.exit(1);
+  }
+  console.log(
+    `dist audit passed: 8 entry artifacts present, 0 node built-ins, 0 process.env, 0 exported any, 0 runtime deps, webhooks isolated (${result.auditedWebhookFiles} transitive files checked)`,
+  );
+}

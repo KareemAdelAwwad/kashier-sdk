@@ -19,6 +19,16 @@ export function requireTrimmedString(value: unknown, fieldName: string): string 
   return trimmed;
 }
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function requirePathId(value: unknown, fieldName: string): string {
   const trimmed = requireTrimmedString(value, fieldName);
   if (trimmed === '.' || trimmed === '..') {
@@ -26,12 +36,25 @@ export function requirePathId(value: unknown, fieldName: string): string {
       `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
     );
   }
+  if (hasControlChars(trimmed)) {
+    throw new KashierConfigError(`Invalid ${fieldName}: control characters are not allowed.`);
+  }
+  try {
+    encodeURIComponent(trimmed);
+  } catch {
+    throw new KashierConfigError(`Invalid ${fieldName}: contains invalid Unicode.`);
+  }
   return trimmed;
 }
 
 export function requireHttpsUrl(value: unknown, fieldName: string): string {
   const trimmed = requireTrimmedString(value, fieldName);
-  if (!/^https:\/\//i.test(trimmed)) {
+  if (
+    /\s/.test(trimmed) ||
+    hasControlChars(trimmed) ||
+    !/^https:\/\//i.test(trimmed) ||
+    /^https:\/\/[/\\]/i.test(trimmed)
+  ) {
     throw new KashierConfigError(`Invalid ${fieldName}: must be a valid https:// URL.`);
   }
   let parsed: URL;
@@ -81,17 +104,25 @@ function serializeHeaders(value: unknown): Record<string, string> {
     if (
       trimmedKey.length === 0 ||
       FORBIDDEN_HEADER_KEYS.has(key) ||
-      FORBIDDEN_HEADER_KEYS.has(trimmedKey)
+      FORBIDDEN_HEADER_KEYS.has(trimmedKey) ||
+      /[\r\n\0]/.test(key)
     ) {
       throw new KashierConfigError(
-        'Invalid headers: header names must be non-empty, non-prototype strings.',
+        'Invalid headers: header names must be non-empty, non-prototype strings without CR/LF.',
       );
     }
     if (entryValue === undefined) {
       continue;
     }
-    if (typeof entryValue !== 'string') {
-      throw new KashierConfigError('Invalid headers: defined header values must be strings.');
+    if (typeof entryValue !== 'string' || /[\r\n\0]/.test(entryValue)) {
+      throw new KashierConfigError(
+        'Invalid headers: defined header values must be strings without CR/LF.',
+      );
+    }
+    if (Object.hasOwn(cleaned, trimmedKey)) {
+      throw new KashierConfigError(
+        'Invalid headers: duplicate header names after trimming are not allowed.',
+      );
     }
     cleaned[trimmedKey] = entryValue;
   }

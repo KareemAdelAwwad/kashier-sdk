@@ -44,6 +44,11 @@ export type WebhookEventSubscriptionItem =
  *   `'partial_refund'` (nor `'reject'`).
  * - Live `GET /v2/webhooks` responses identify webhooks via `id` (whereas OpenAPI examples
  *   show `_id`); read `webhook.id ?? webhook._id` for compatibility across both shapes.
+ * - **Read-vs-write `events` asymmetry:** Live `GET /v2/webhooks` responses return a mixed
+ *   `events` array of string literals and `{ event, channel }` objects
+ *   (`WebhookEventSubscriptionItem`), whereas `create()` and `update()` expect string event
+ *   names (`WebhookSubscriptionEvent[]`). Map `{ event }` entries to `entry.event` before
+ *   passing fetched `events` back into `update()` or `create()`.
  */
 export interface Webhook {
   readonly id?: string | undefined;
@@ -118,6 +123,8 @@ export interface WebhookDeliveryRecordsResponse {
  *   `'partial_refund'` (nor `'reject'`).
  * - When `mode` is omitted, it defaults to `client.mode`.
  * - `url` must be a valid `https://` URL.
+ * - `events` expects string event names (`WebhookSubscriptionEvent[]`); if copying from a
+ *   fetched `Webhook.events` array, extract `typeof item === 'string' ? item : item.event`.
  */
 export interface CreateWebhookParams {
   readonly name: string;
@@ -136,6 +143,8 @@ export interface CreateWebhookParams {
  * - **Exact-match event subscriptions:** Subscribing to `'refund'` does **NOT** deliver
  *   `'partial_refund'` (nor `'reject'`).
  * - Pass `headers: {}` to clear custom headers; `undefined` entries inside `headers` are stripped.
+ * - `events` expects string event names (`WebhookSubscriptionEvent[]`); if copying from a
+ *   fetched `Webhook.events` array, extract `typeof item === 'string' ? item : item.event`.
  */
 export interface UpdateWebhookParams {
   readonly name?: string | undefined;
@@ -191,6 +200,12 @@ export interface TestWebhookResponse {
 export interface WebhooksResource {
   /**
    * Lists configured webhooks for the merchant (`GET /v2/webhooks`).
+   *
+   * @remarks
+   * **Dual-mode return warning (`OQ-E04-1`):** Kashier's unfiltered `GET /v2/webhooks`
+   * endpoint returns webhooks across **both** `'live'` and `'test'` modes even when this
+   * client is configured with `mode: 'test'`. Always filter on `webhook.mode === 'test'`
+   * before modifying or deleting webhooks in automated test/cleanup scripts.
    */
   readonly list: (options?: RequestOptions) => Promise<readonly Webhook[]>;
 

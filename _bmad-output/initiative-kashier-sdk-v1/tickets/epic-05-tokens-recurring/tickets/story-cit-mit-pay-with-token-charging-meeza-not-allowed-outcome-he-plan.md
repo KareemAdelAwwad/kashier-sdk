@@ -3,7 +3,7 @@ title: 'CIT/MIT Pay-with-Token charging, MEEZA_NOT_ALLOWED outcome helpers, and 
 type: feature
 ticket: '2'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '16024e0ab1275d3ffc44f16882dbeb55b6dfebf7'
 route: full
 route_source: auto

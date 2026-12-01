@@ -3,7 +3,7 @@ title: 'Core CVV/PAN redaction, binary HTTP export, recurring Payment Sessions v
 type: feature
 ticket: '1'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: 'f885b236eae340cd2dc6db8e8362268219586a86'
 route: full
 route_source: auto

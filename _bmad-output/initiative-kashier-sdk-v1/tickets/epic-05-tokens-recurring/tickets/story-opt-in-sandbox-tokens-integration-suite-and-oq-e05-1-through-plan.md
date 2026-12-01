@@ -3,7 +3,7 @@ title: 'Opt-in sandbox tokens integration suite and OQ-E05-1 through OQ-E05-5 wi
 type: feature
 ticket: '3'
 created: '2026-12-01'
-status: built
+status: done
 baseline_revision: '3262ed90bea0f7fd26ad73a082feccf6c280cbd5'
 route: full
 route_source: auto

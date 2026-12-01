@@ -1,0 +1,683 @@
+{
+  "id": "OQ-E06",
+  "title": "Payment Links, Customers & Reference Helpers live wire verification",
+  "question": "What exact wire contracts do client.paymentLinks (OQ-E06-1, OQ-E06-2), client.customers (OQ-E06-3), GET /v3/payment/exchange-rate (OQ-E06-4), and /v2/constants/*, /v2/payment-fees/calculate, /v2/discounts, /merchant/installments/* (OQ-E06-5) return on test-api.kashier.io?",
+  "mode": "test",
+  "generatedAt": "2026-12-01T15:50:00.000Z",
+  "hosts": ["api"],
+  "status": "verified",
+  "observationStatuses": {
+    "OQ-E06-1": "verified",
+    "OQ-E06-2": "verified",
+    "OQ-E06-3": "verified",
+    "OQ-E06-4": "verified",
+    "OQ-E06-5": "verified"
+  },
+  "observedShape": "OQ-E06-1: POST /v2/payment-link requires paymentType in ['simple', 'professional'] (rejects FIXED_AMOUNT/ITEMIZED with 400), accepts itemized line items under wire key 'items' (rejects 'invoiceItems' on request with 400) and echoes them under response 'data.invoiceItems', rejects customer.emailAddress on /v2/payment-link with 400, and gates currency 'USD_VIRTUAL' with HTTP 400 'Currency conversion feature is not enabled.' on standard sandbox accounts. OQ-E06-2: GET /v2/payment-link and GET /v2/payment-link/{paymentLinkId} return { envMode, message, data, exchangeRateServiceAvailable } (plus pagination on list); PUT /v2/payment-link/{paymentLinkId} expects { paymentLink: { totalAmount, customer, description, paymentType, state, isManualCapture } } (rejects paymentLink.currency with 400) and returns 200 { message, data }; GET /v2/payment-link/statistics returns 200 { message, statistics: { totalPaymentLinks, paidCount, unpaidCount, overdueCount, expiredCount, cancelledCount, outstandingCount, totalPaidAmount } }; GET /v2/payment-link/{paymentLinkId}/events returns HTTP 400 'Invalid event type'; POST /v2/payment-link/share returns 200 { message: 'Payment link email sent succesfully' }; POST /v2/payment-link/re-share returns 200 { data: { totalProcessed, successCount, ignoredCount, failedCount } }; DELETE /v2/payment-link/{paymentLinkId} returns 200 { message: 'Payment link deleted successfully' } and subsequent GET returns 404 {}. OQ-E06-3: All /v2/customers/{id}* routes strictly require MongoDB _id (passing C-... customerId returns HTTP 400 failing mongo id pattern); POST returns 201 { body, message }; PUT returns 201 double-wrapped { body: { message, body }, message }; GET /v2/customers/{id}/payment-links returns top-level { message, data, pagination, statistics }; GET /v2/customers/audit-logs/{id} returns { status: 200, data: { success, pagination, logs } }; DELETE returns 200 { message }. OQ-E06-4: GET /v3/payment/exchange-rate returns unwrapped 200 { success, timestamp, base, date, rates } under both auth:'secretKey' and auth:'none', and HTTP 503 standard failure envelope on invalid currency. OQ-E06-5: All 5 /v2/constants/* routes return 200 with zero auth headers; /v2/payment-fees/calculate returns 200 { amount, originalAmount }; /v2/discounts returns 200 { message, data }; /merchant/installments/{banks/plans,plans} currently return HTTP 404 HTML on test-api.kashier.io (undeployed on sandbox) normalizing cleanly to KashierNotFoundError.",
+  "resolutionStrategy": "Aligned payment-links serializer to map SDK invoiceItems/items to wire 'items' and added 'professional' to PAYMENT_LINK_TYPES; expanded CustomerPaymentLinksResponse, CustomerAuditLogsResponse, BankConstantsResponse, CityConstant, CountryConstant, IndustryConstant, and PaymentFeeCalculation with live wire keys while preserving backward compatibility. Installments routes preserve OpenAPI raw-faithful DTOs (minimunInstallmentAmount, banknSystemID, spaced keys) and AD-5 helpers while links-customers-reference.sandbox.test.ts accepts both live 200 and current sandbox 404 HTML.",
+  "cases": [
+    {
+      "id": "oq-e06-1-create-simple-link",
+      "description": "POST api/v2/payment-link with paymentType:'simple' returns HTTP 201 { message, data }",
+      "method": "POST",
+      "host": "api",
+      "path": "/v2/payment-link",
+      "auth": "secretKey",
+      "httpStatus": 201,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment link created successfully",
+        "data": {
+          "_id": "507f1f77bcf86cd799439011",
+          "paymentLinkId": "PL-TEST-REDACTED-1",
+          "paymentRequestId": "PR-TEST-REDACTED-1",
+          "merchantId": "MID-TEST-REDACTED",
+          "description": "SDK Probe Simple Link",
+          "paymentStatus": "unpaid",
+          "paymentStatusLabel": "unpaid",
+          "dueDate": null,
+          "isSuspendedPayment": false,
+          "currency": "EGP",
+          "paymentType": "simple",
+          "totalAmount": 100,
+          "totalAmountWithoutFees": 100,
+          "state": "submitted",
+          "customerName": "Test Customer",
+          "creationDate": "2026-12-01T15:44:40.394Z",
+          "merchantInfo": {
+            "storeName": "[REDACTED]"
+          },
+          "createdByUserId": "507f1f77bcf86cd799439099",
+          "extraFees": [],
+          "invoiceItems": [],
+          "isDeleted": false,
+          "customer": null,
+          "transactions": [],
+          "labels": [],
+          "isManualCapture": false
+        }
+      }
+    },
+    {
+      "id": "oq-e06-1-create-professional-itemized-link",
+      "description": "POST api/v2/payment-link with paymentType:'professional' and wire 'items' returns HTTP 201 with data.invoiceItems",
+      "method": "POST",
+      "host": "api",
+      "path": "/v2/payment-link",
+      "auth": "secretKey",
+      "httpStatus": 201,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment link created successfully",
+        "data": {
+          "_id": "507f1f77bcf86cd799439012",
+          "paymentLinkId": "PL-TEST-REDACTED-2",
+          "paymentRequestId": "INV-TEST-REDACTED-2",
+          "merchantId": "MID-TEST-REDACTED",
+          "description": "SDK Probe Professional",
+          "paymentStatus": "unpaid",
+          "dueDate": null,
+          "isSuspendedPayment": false,
+          "currency": "EGP",
+          "paymentType": "professional",
+          "totalAmount": 250,
+          "totalAmountWithoutFees": 250,
+          "state": "submitted",
+          "customerName": "Test Customer",
+          "creationDate": "2026-12-01T15:46:07.309Z",
+          "merchantInfo": {
+            "storeName": "[REDACTED]"
+          },
+          "extraFees": [],
+          "invoiceItems": [
+            {
+              "_id": "507f1f77bcf86cd799439013",
+              "description": "Service A",
+              "quantity": 2,
+              "unitPrice": 125,
+              "subTotal": 250
+            }
+          ],
+          "isDeleted": false,
+          "isManualCapture": false
+        }
+      }
+    },
+    {
+      "id": "oq-e06-1-usd-virtual-feature-gated",
+      "description": "POST api/v2/payment-link with currency:'USD_VIRTUAL' returns HTTP 400 when currency conversion feature is disabled",
+      "method": "POST",
+      "host": "api",
+      "path": "/v2/payment-link",
+      "auth": "secretKey",
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "Currency conversion feature is not enabled.",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Currency conversion feature is not enabled."
+      }
+    },
+    {
+      "id": "oq-e06-2-list-links",
+      "description": "GET api/v2/payment-link returns { envMode, message, data, pagination, exchangeRateServiceAvailable }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/payment-link",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "envMode": "testProduction",
+        "message": "Payment links retrieved successfully",
+        "data": [],
+        "pagination": {
+          "page": 1,
+          "limit": 2,
+          "total": 0,
+          "totalPages": 0
+        },
+        "exchangeRateServiceAvailable": true
+      }
+    },
+    {
+      "id": "oq-e06-2-get-link-detail",
+      "description": "GET api/v2/payment-link/{paymentLinkId} returns { envMode, message, data, exchangeRateServiceAvailable }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/payment-link/PL-TEST-REDACTED-1",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "envMode": "testProduction",
+        "message": "Payment links retrieved successfully",
+        "data": {
+          "_id": "507f1f77bcf86cd799439011",
+          "paymentLinkId": "PL-TEST-REDACTED-1",
+          "merchantId": "MID-TEST-REDACTED",
+          "description": "SDK Probe Simple Link",
+          "currency": "EGP",
+          "totalAmount": 100,
+          "paymentType": "simple",
+          "state": "submitted",
+          "isManualCapture": false,
+          "isDeleted": false
+        },
+        "exchangeRateServiceAvailable": true
+      }
+    },
+    {
+      "id": "oq-e06-2-statistics",
+      "description": "GET api/v2/payment-link/statistics returns { message, statistics }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/payment-link/statistics",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment links statistics retrieved successfully",
+        "statistics": {
+          "totalPaymentLinks": 0,
+          "paidCount": 0,
+          "unpaidCount": 0,
+          "overdueCount": 0,
+          "expiredCount": 0,
+          "cancelledCount": 0,
+          "outstandingCount": 0,
+          "totalPaidAmount": 0
+        }
+      }
+    },
+    {
+      "id": "oq-e06-2-events-invalid-type",
+      "description": "GET api/v2/payment-link/{paymentLinkId}/events returns HTTP 400 Invalid event type on sandbox",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/payment-link/PL-TEST-REDACTED-1/events",
+      "auth": "secretKey",
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "Invalid event type",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Invalid event type"
+      }
+    },
+    {
+      "id": "oq-e06-2-share-email",
+      "description": "POST api/v2/payment-link/share is active on sandbox and returns HTTP 200",
+      "method": "POST",
+      "host": "api",
+      "path": "/v2/payment-link/share",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment link email sent succesfully"
+      }
+    },
+    {
+      "id": "oq-e06-2-reshare",
+      "description": "POST api/v2/payment-link/re-share is active on sandbox and returns { data: { totalProcessed, successCount, ignoredCount, failedCount } }",
+      "method": "POST",
+      "host": "api",
+      "path": "/v2/payment-link/re-share",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "data": {
+          "totalProcessed": 1,
+          "successCount": 0,
+          "ignoredCount": 1,
+          "failedCount": 0
+        }
+      }
+    },
+    {
+      "id": "oq-e06-3-customer-create",
+      "description": "POST api/v2/customers returns HTTP 201 { body, message }",
+      "method": "POST",
+      "host": "api",
+      "path": "/v2/customers",
+      "auth": "secretKey",
+      "httpStatus": 201,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "body": {
+          "_id": "507f1f77bcf86cd799439001",
+          "customerId": "C-TEST-REDACTED",
+          "merchantId": "MID-TEST-REDACTED",
+          "name": "Test Customer",
+          "type": "customer",
+          "phoneNumber": "1000000000",
+          "emailAddress": "test-customer@example.com",
+          "countryCode": "+20",
+          "preferredCommunicationChannel": "email",
+          "customFields": [
+            {
+              "name": "tier",
+              "value": "probe"
+            }
+          ],
+          "labels": ["sdk-probe"],
+          "createdByUserId": "507f1f77bcf86cd799439099",
+          "createdAt": "2026-12-01T15:42:48.082Z",
+          "updatedAt": "2026-12-01T15:42:48.082Z"
+        },
+        "message": "success"
+      }
+    },
+    {
+      "id": "oq-e06-3-customer-update-double-wrapped",
+      "description": "PUT api/v2/customers/{_id} returns HTTP 201 double-wrapped { body: { message, body }, message }",
+      "method": "PUT",
+      "host": "api",
+      "path": "/v2/customers/507f1f77bcf86cd799439001",
+      "auth": "secretKey",
+      "httpStatus": 201,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "body": {
+          "message": "Customer updated successfully",
+          "body": {
+            "_id": "507f1f77bcf86cd799439001",
+            "customerId": "C-TEST-REDACTED",
+            "merchantId": "MID-TEST-REDACTED",
+            "name": "Test Customer Updated",
+            "emailAddress": "test-customer@example.com",
+            "customFields": [
+              {
+                "name": "tier",
+                "value": "updated"
+              }
+            ]
+          }
+        },
+        "message": "success"
+      }
+    },
+    {
+      "id": "oq-e06-3-customer-payment-links",
+      "description": "GET api/v2/customers/{_id}/payment-links returns top-level { message, data, pagination, statistics }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/customers/507f1f77bcf86cd799439001/payment-links",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Payment links retrieved successfully",
+        "data": [],
+        "pagination": {
+          "page": 1,
+          "limit": 5,
+          "total": 0,
+          "totalPages": 0
+        },
+        "statistics": {
+          "totalPaymentLinks": 0,
+          "paidCount": 0,
+          "unpaidCount": 0,
+          "overdueCount": 0,
+          "expiredCount": 0,
+          "cancelledCount": 0,
+          "outstandingCount": 0,
+          "totalPaidAmount": 0
+        }
+      }
+    },
+    {
+      "id": "oq-e06-3-customer-audit-logs",
+      "description": "GET api/v2/customers/audit-logs/{_id} returns { status: 200, data: { success, pagination, logs } }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/customers/audit-logs/507f1f77bcf86cd799439001",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "status": 200,
+        "data": {
+          "success": true,
+          "pagination": {
+            "page": 1,
+            "limit": 5,
+            "total": 1,
+            "pages": 1
+          },
+          "logs": [
+            {
+              "_id": "507f1f77bcf86cd799439021",
+              "customerId": "507f1f77bcf86cd799439001",
+              "operation": "created",
+              "actionBy": {
+                "userId": "507f1f77bcf86cd799439099",
+                "fullName": "Test Operator",
+                "email": "test-merchant@example.com"
+              },
+              "updatedFields": [],
+              "createdAt": "2026-12-01T15:42:48.389Z",
+              "updatedAt": "2026-12-01T15:42:48.389Z"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "oq-e06-3-customer-get-by-customerId-rejected",
+      "description": "GET api/v2/customers/C-TEST-REDACTED fails with HTTP 400 because path {id} requires MongoDB _id",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/customers/C-TEST-REDACTED",
+      "auth": "secretKey",
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "\"id\" with value \"C-TEST-REDACTED\" fails to match the valid mongo id pattern",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "\"id\" with value \"C-TEST-REDACTED\" fails to match the valid mongo id pattern"
+      }
+    },
+    {
+      "id": "oq-e06-4-exchange-rate-ok",
+      "description": "GET api/v3/payment/exchange-rate returns unwrapped HTTP 200 JSON (accepted with both secretKey and auth:'none')",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/exchange-rate",
+      "auth": "secretKey",
+      "requestQuery": {
+        "from": "USD",
+        "to": "EGP"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "success": true,
+        "timestamp": 1796139609080,
+        "base": "USD",
+        "date": "2026-12-01",
+        "rates": {
+          "EGP": 54.18373669
+        }
+      }
+    },
+    {
+      "id": "oq-e06-4-exchange-rate-invalid-currency-503",
+      "description": "GET api/v3/payment/exchange-rate with invalid currency returns HTTP 503 standard Kashier failure envelope",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/exchange-rate",
+      "auth": "secretKey",
+      "requestQuery": {
+        "from": "ZZZ",
+        "to": "EGP"
+      },
+      "httpStatus": 503,
+      "outcome": "api_error",
+      "errorClass": "KashierServerError",
+      "errorMessage": "Exchange rate is temporarily unavailable. Please try again later",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Service unavailable"
+        },
+        "messages": {
+          "en": "Exchange rate is temporarily unavailable. Please try again later",
+          "ar": "سعر الصرف غير متاح مؤقتًا. يرجى المحاولة مرة أخرى لاحقًا"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq-e06-5-constants-banks",
+      "description": "GET api/v2/constants/banks (auth:'none') returns { bankNames, banks }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/constants/banks",
+      "auth": "none",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "bankNames": [
+          {
+            "ar": "البنك العربى الافريقى الدولى",
+            "en": "Arab African International Bank",
+            "Abbreviation": "AAIB"
+          }
+        ],
+        "banks": [
+          {
+            "Bank Name": "Arab African International Bank",
+            "Arabic Bank Name": "البنك العربى الافريقى الدولى",
+            "Abbreviation": "AAIB",
+            "Arabic Branch Name": "روكسى",
+            "English Branch Name": "ROXY",
+            "Branch Code": 1
+          }
+        ]
+      }
+    },
+    {
+      "id": "oq-e06-5-constants-cities",
+      "description": "GET api/v2/constants/cities (auth:'none') returns array of city objects",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/constants/cities",
+      "auth": "none",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": [
+        {
+          "id": "1",
+          "governorate_id": "1",
+          "city_name_ar": "الاسكندرية",
+          "city_name_en": "Alexandria",
+          "value": "EG-ALX"
+        }
+      ]
+    },
+    {
+      "id": "oq-e06-5-constants-countries",
+      "description": "GET api/v2/constants/countries (auth:'none') returns array of country objects",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/constants/countries",
+      "auth": "none",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": [
+        {
+          "abbreviation2": "eg",
+          "abbreviation3": "egy",
+          "flag": "data:image/png;base64,REDACTED",
+          "name": "مصر",
+          "phone": "+20"
+        }
+      ]
+    },
+    {
+      "id": "oq-e06-5-constants-industries",
+      "description": "GET api/v2/constants/industries (auth:'none') returns array of industries with numeric id and sectors",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/constants/industries",
+      "auth": "none",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": [
+        {
+          "id": 1,
+          "en": "Government",
+          "ar": "الحكومة",
+          "sectors": [
+            {
+              "ar": "خدمات حكومية",
+              "en": "Government Service",
+              "value": "Government Service"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "oq-e06-5-constants-payment-method-definition",
+      "description": "GET api/v2/constants/payment-method-definition (auth:'none') returns method -> provider string arrays",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/constants/payment-method-definition",
+      "auth": "none",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "card": ["mpgs_v68"],
+        "wallet": ["upg_wallet"],
+        "bank_installments": ["mpgs_v68_installment_acquirer"]
+      }
+    },
+    {
+      "id": "oq-e06-5-payment-fees-calculate",
+      "description": "GET api/v2/payment-fees/calculate (auth:'secretKey') returns { amount, originalAmount }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/payment-fees/calculate",
+      "auth": "secretKey",
+      "requestQuery": {
+        "amount": "100",
+        "interactionSource": "ECOMMERCE"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "amount": 100,
+        "originalAmount": 100
+      }
+    },
+    {
+      "id": "oq-e06-5-discounts",
+      "description": "GET api/v2/discounts (auth:'secretKey') returns { message, data }",
+      "method": "GET",
+      "host": "api",
+      "path": "/v2/discounts",
+      "auth": "secretKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "message": "Discounts retrieved successfully",
+        "data": []
+      }
+    },
+    {
+      "id": "oq-e06-5-installment-banks-404",
+      "description": "GET api/merchant/installments/banks/plans (auth:'none') currently returns Kashier HTTP 404 HTML on test-api.kashier.io",
+      "method": "GET",
+      "host": "api",
+      "path": "/merchant/installments/banks/plans",
+      "auth": "none",
+      "requestQuery": {
+        "mid": "MID-TEST-REDACTED",
+        "amount": "1000"
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Not Found",
+      "responseHeaders": {
+        "content-type": "text/html; charset=utf-8"
+      },
+      "responseBody": "<div>The specified URL cannot be found. If you believe something went wrong, Please contact support at security@kashier.io</div>"
+    },
+    {
+      "id": "oq-e06-5-installment-plans-404",
+      "description": "GET api/merchant/installments/plans (auth:'none') currently returns Kashier HTTP 404 HTML on test-api.kashier.io",
+      "method": "GET",
+      "host": "api",
+      "path": "/merchant/installments/plans",
+      "auth": "none",
+      "requestQuery": {
+        "mid": "MID-TEST-REDACTED",
+        "amount": "1000",
+        "currency": "EGP",
+        "fiId": "1"
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Not Found",
+      "responseHeaders": {
+        "content-type": "text/html; charset=utf-8"
+      },
+      "responseBody": "<div>The specified URL cannot be found. If you believe something went wrong, Please contact support at security@kashier.io</div>"
+    }
+  ]
+}

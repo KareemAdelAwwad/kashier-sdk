@@ -57,7 +57,7 @@ function jsonResponse(payload: unknown, status = 200, headers?: Record<string, s
 
 describe('client.paymentLinks resource', () => {
   it('exports frozen PAYMENT_LINK_* constants and preserves webhooks subpath isolation', () => {
-    expect(PAYMENT_LINK_TYPES).toEqual(['simple', 'FIXED_AMOUNT', 'ITEMIZED']);
+    expect(PAYMENT_LINK_TYPES).toEqual(['simple', 'professional', 'FIXED_AMOUNT', 'ITEMIZED']);
     expect(PAYMENT_LINK_STATES).toEqual(['submitted', 'draft']);
     expect(PAYMENT_LINK_STATUSES).toEqual(['PAID', 'UNPAID', 'OVERDUE', 'EXPIRED']);
     expect(PAYMENT_LINK_VIRTUAL_CURRENCIES).toEqual([
@@ -212,12 +212,12 @@ describe('client.paymentLinks resource', () => {
       isManualCapture: false,
       dueDate: '2030-01-01T00:00:00.000Z',
       referenceId: 'INV-2026-01',
-      invoiceItems: [{ description: 'Pro Plan', unitPrice: 20, quantity: 2, subTotal: 40 }],
+      items: [{ description: 'Pro Plan', unitPrice: 20, quantity: 2, subTotal: 40 }],
       extraFees: [{ name: 'VAT', rate: 5 }],
       labels: ['enterprise', 'q4'],
     });
 
-    // 2. createAndShare (with legacy items alias mapped to invoiceItems & emailAddress contact)
+    // 2. createAndShare (with legacy items alias mapped to wire `items` & emailAddress contact)
     const createdAndShared = await client.paymentLinks.createAndShare({
       totalAmount: 100,
       currency: 'EGP',
@@ -238,7 +238,7 @@ describe('client.paymentLinks resource', () => {
       paymentType: 'ITEMIZED',
       state: 'submitted',
       isManualCapture: true,
-      invoiceItems: [{ description: 'Setup', unitPrice: 100, quantity: 1, subTotal: 100 }],
+      items: [{ description: 'Setup', unitPrice: 100, quantity: 1, subTotal: 100 }],
     });
 
     // 3. list (whitelisted filters + runtime undefined stripped)

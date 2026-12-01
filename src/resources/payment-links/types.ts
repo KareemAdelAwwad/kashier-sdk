@@ -3,8 +3,15 @@ import type { ChargeCurrency } from '../../types/common';
 
 /**
  * Supported payment link types across creation and list/export filters.
+ * Live `POST`/`PUT /v2/payment-link` accepts `'simple'` and `'professional'` (`OQ-E06-1`);
+ * `'FIXED_AMOUNT'` and `'ITEMIZED'` are preserved for OpenAPI/filter compatibility.
  */
-export const PAYMENT_LINK_TYPES = Object.freeze(['simple', 'FIXED_AMOUNT', 'ITEMIZED'] as const);
+export const PAYMENT_LINK_TYPES = Object.freeze([
+  'simple',
+  'professional',
+  'FIXED_AMOUNT',
+  'ITEMIZED',
+] as const);
 
 /**
  * Payment link type value.
@@ -331,6 +338,7 @@ export interface PaymentLinkResponse {
  * Response envelope returned by `client.paymentLinks.list()`.
  */
 export interface PaymentLinkListResponse {
+  readonly envMode?: string | undefined;
   readonly message?: string | undefined;
   readonly data: readonly PaymentLinkSummary[];
   readonly pagination?: PaymentLinkPagination | undefined;
@@ -348,6 +356,7 @@ export interface PaymentLinkHistoryEnvelope {
  * Response envelope returned by `client.paymentLinks.get()`.
  */
 export interface PaymentLinkDetailResponse {
+  readonly envMode?: string | undefined;
   readonly message?: string | undefined;
   readonly data: PaymentLinkDetails;
   readonly exchangeRateServiceAvailable?: boolean | undefined;
@@ -359,6 +368,7 @@ export interface PaymentLinkDetailResponse {
  */
 export interface PaymentLinkMessageResponse {
   readonly message?: string | undefined;
+  readonly data?: Readonly<Record<string, unknown>> | undefined;
 }
 
 /**

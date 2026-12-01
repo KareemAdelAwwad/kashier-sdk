@@ -47,6 +47,7 @@ export interface CustomerProfile {
  * Dashboard actor recorded on a customer audit timeline entry.
  */
 export interface CustomerTimelineActor {
+  readonly userId?: string | undefined;
   readonly email?: string | undefined;
   readonly fullName?: string | undefined;
 }
@@ -60,6 +61,7 @@ export interface CustomerTimelineEntry {
   readonly operation?: string | undefined;
   readonly actionBy?: CustomerTimelineActor | undefined;
   readonly updatedFields?: readonly Record<string, unknown>[] | undefined;
+  readonly createdAt?: string | undefined;
   readonly updatedAt?: string | undefined;
 }
 
@@ -228,17 +230,46 @@ export interface CustomerMessageResponse {
 
 /**
  * Response envelope returned by `client.customers.listPaymentLinks()`.
+ * Live `GET /v2/customers/{id}/payment-links` returns top-level `{ message, data, pagination, statistics }` (`OQ-E06-3`);
+ * optional `body` is preserved for OpenAPI backward compatibility.
  */
 export interface CustomerPaymentLinksResponse {
-  readonly body: CustomerPaymentLinksPage;
   readonly message?: string | undefined;
+  readonly data?: readonly CustomerPaymentLinkRecord[] | undefined;
+  readonly pagination?:
+    | {
+        readonly page?: number | undefined;
+        readonly limit?: number | undefined;
+        readonly total?: number | undefined;
+        readonly totalPages?: number | undefined;
+      }
+    | undefined;
+  readonly statistics?: Readonly<Record<string, unknown>> | undefined;
+  readonly body?: CustomerPaymentLinksPage | undefined;
 }
 
 /**
  * Response envelope returned by `client.customers.listAuditLogs()`.
+ * Live `GET /v2/customers/audit-logs/{id}` returns `{ status, data: { success, pagination, logs } }` (`OQ-E06-3`);
+ * optional `body` is preserved for OpenAPI backward compatibility.
  */
 export interface CustomerAuditLogsResponse {
-  readonly body: readonly CustomerTimelineEntry[];
+  readonly status?: number | undefined;
+  readonly data?:
+    | {
+        readonly success?: boolean | undefined;
+        readonly pagination?:
+          | {
+              readonly page?: number | undefined;
+              readonly limit?: number | undefined;
+              readonly total?: number | undefined;
+              readonly pages?: number | undefined;
+            }
+          | undefined;
+        readonly logs?: readonly CustomerTimelineEntry[] | undefined;
+      }
+    | undefined;
+  readonly body?: readonly CustomerTimelineEntry[] | undefined;
   readonly message?: string | undefined;
 }
 

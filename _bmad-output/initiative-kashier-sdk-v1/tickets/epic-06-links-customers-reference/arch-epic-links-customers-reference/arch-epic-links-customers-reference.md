@@ -30,7 +30,7 @@ sources:
 - [Component and state flows](#component-and-state-flows) — End-to-end Customer → Payment Link invoicing & sharing flow, plus Reference `auth: 'none'` vs. `secretKey` routing and installment normalization
 - [Invariants and decisions](#invariants-and-decisions) — Epic-local architectural decisions (`AD-35`–`AD-40`) verified against OKRs and invariants
 - [Spine impact and deferred](#spine-impact-and-deferred) — Parent Contract index and Capability Map updates plus details deferred to `bmad-build` and `v1.3`
-- [Open questions](#open-questions) — Unprobed live wire observations (`OQ-E06-1`–`OQ-E06-5`) flagged for the opt-in sandbox story
+- [Open questions](#open-questions) — Settled live wire observations (`OQ-E06-1`–`OQ-E06-5`) verified against `test-api.kashier.io`
 
 ## Context and inherited spine
 
@@ -119,7 +119,7 @@ All `POST`/`PUT`/`DELETE` mutations default strictly to `0` retries with zero `I
 | `update(id, params, options?)` | `PUT /v2/customers/{id}` | **`0`** | `requirePathSegment(id, 'id')`; JSDoc notes `customFields` replaces the stored array on Kashier. |
 | `delete(id, options?)` | `DELETE /v2/customers/{id}` | **`0`** | `requirePathSegment(id, 'id')`; returns `{ message? }`. |
 | `listPaymentLinks(id, params?, options?)` | `GET /v2/customers/{id}/payment-links` | `GET` (`2`) | `requirePathSegment(id, 'id')` + optional `page`, `limit`. Self-contained `CustomerPaymentLinkRecord` (zero cross-import from `payment-links`). |
-| `listAuditLogs(id, params?, options?)` | `GET /v2/customers/audit-logs/{id}` | `GET` (`2`) | `requirePathSegment(id, 'id')` + optional `page`, `limit`; returns `{ body: CustomerTimelineEntry[], message? }`. |
+| `listAuditLogs(id, params?, options?)` | `GET /v2/customers/audit-logs/{id}` | `GET` (`2`) | `requirePathSegment(id, 'id')` + optional `page`, `limit`; returns `{ status, data: { success, pagination, logs } }` (optional `body`). |
 | `export(params?, options?)` | `GET /v2/customers/export-async` | `GET` (`2`) | Async email export ack `{ message }` with whitelisted `search`, `sortBy`, `sortType`, `startDate`, `endDate`. |
 | `exportBatch(params?, options?)` | `POST /v2/customers/export-batch-async` | **`0`** | Async batch export of customers with payment links (`customerIds?`, `startDate?`, `endDate?`). |
 
@@ -247,10 +247,10 @@ flowchart LR
 
 ## Open questions
 
-Unprobed live wire observations flagged for the opt-in sandbox integration story (`R5`, `test/integration/links-customers-reference.sandbox.test.ts` + `docs/decisions/adr-links-customers-reference-live-wire-contracts.md`):
+All five live wire observations (`OQ-E06-1`–`OQ-E06-5`) are **empirically settled** against `test-api.kashier.io` via `test/integration/links-customers-reference.sandbox.test.ts`, recorded in scrubbed offline fixtures (`test/contract/fixtures/oq-e06-links-customers-reference-wire-contracts.json`), and locked in [`docs/decisions/adr-links-customers-reference-live-wire-contracts.md`](../../../../../docs/decisions/adr-links-customers-reference-live-wire-contracts.md):
 
-- **`OQ-E06-1` (Payment Links `invoiceItems` vs. `items`, `paymentType`, and `USD_VIRTUAL`):** Confirm on `test-api.kashier.io` whether `POST/PUT /v2/payment-link` accepts `invoiceItems`, `items`, or both; exact `paymentType` wire values (`"simple"` vs. `"FIXED_AMOUNT"` / `"ITEMIZED"` / `"itemized"`); and whether `USD_VIRTUAL` (vs. `USDVIRTUAL`) succeeds or is feature-flagged on sandbox.
-- **`OQ-E06-2` (Payment Links statistics, events, detail history & share gating):** Confirm live response shapes of `GET /v2/payment-link/statistics`, `GET /v2/payment-link/{paymentLinkId}/events`, `GET /v2/payment-link/{paymentLinkId}` (`history`, `exchangeRateServiceAvailable`), `DELETE /v2/payment-link/{paymentLinkId}`, and whether `share`/`re-share` is active or gated in test mode.
-- **`OQ-E06-3` (Customers `{id}` semantics & sub-resource envelopes):** Confirm whether `/v2/customers/{id}`, `/v2/customers/{id}/payment-links`, and `/v2/customers/audit-logs/{id}` expect MongoDB `_id`, `C-...` `customerId`, or accept both, and verify exact pagination/body keys on `listPaymentLinks` and `listAuditLogs`.
-- **`OQ-E06-4` (`GET /v3/payment/exchange-rate` auth & unwrapped envelope):** Confirm live unwrapped `{ success, timestamp, base, date, rates }` payload vs. standard error envelope on invalid currency, and whether `auth: 'none'` is accepted alongside `auth: 'secretKey'`.
-- **`OQ-E06-5` (Public constants, fees, discounts & `/merchant/installments/*` live wire shapes):** Confirm live shapes of `/v2/constants/*`, `/v2/payment-fees/calculate`, `/v2/discounts`, and `/merchant/installments/{banks/plans,plans}` (`minimunInstallmentAmount`, `banknSystemID`, spaced keys).
+- **`OQ-E06-1` (`SETTLED`):** `POST /v2/payment-link` requires wire key `items` (rejects `invoiceItems` with HTTP `400`, echoes saved array under `data.invoiceItems`), `paymentType` in `['simple', 'professional']` (rejects `FIXED_AMOUNT`/`ITEMIZED`), minimal `customer` without `emailAddress`, and feature-gates `USD_VIRTUAL` with HTTP `400` (`"Currency conversion feature is not enabled."`) on standard sandbox accounts.
+- **`OQ-E06-2` (`SETTLED`):** `GET /v2/payment-link[/{id}]` returns `{ envMode, message, data, exchangeRateServiceAvailable }` (plus `pagination` on list); `PUT` expects `{ paymentLink: { ... } }` without `currency` and returns HTTP `200`; `GET /statistics` returns `{ message, statistics }`; `POST /share` and `POST /re-share` are active on sandbox; `DELETE` returns HTTP `200` and subsequent `GET` returns `404`; `GET /{id}/events` returns HTTP `400` `"Invalid event type"`.
+- **`OQ-E06-3` (`SETTLED`):** All `/v2/customers/{id}*` routes strictly require MongoDB `_id` (`C-...` fails with HTTP `400`); `PUT` returns double-wrapped HTTP `201` `{ body: { message, body }, message }` (normalized by SDK); `/payment-links` returns top-level `{ message, data, pagination, statistics }`; `/audit-logs/{id}` returns `{ status: 200, data: { success, pagination, logs } }`.
+- **`OQ-E06-4` (`SETTLED`):** `GET /v3/payment/exchange-rate` returns unwrapped HTTP `200` `{ success, timestamp, base, date, rates }` under both `auth: 'secretKey'` and `auth: 'none'`; invalid currencies return HTTP `503` standard Kashier failure envelope.
+- **`OQ-E06-5` (`SETTLED`):** All `5` `/v2/constants/*` routes return HTTP `200` with zero auth headers; `/v2/payment-fees/calculate` returns `{ amount, originalAmount }`; `/v2/discounts` returns `{ message, data }`; `/merchant/installments/{banks/plans,plans}` currently return HTTP `404` HTML on `test-api.kashier.io` (undeployed on sandbox) while preserving raw-faithful DTOs and `AD-5` helpers.

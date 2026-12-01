@@ -193,9 +193,9 @@ function applyOptionalItemizedFields(
     target.extraFees = serializeExtraFees(params.extraFees);
   }
   if (params.invoiceItems !== undefined) {
-    target.invoiceItems = serializeInvoiceItems(params.invoiceItems, 'invoiceItems');
+    target.items = serializeInvoiceItems(params.invoiceItems, 'invoiceItems');
   } else if (params.items !== undefined) {
-    target.invoiceItems = serializeInvoiceItems(params.items, 'items');
+    target.items = serializeInvoiceItems(params.items, 'items');
   }
   if (params.labels !== undefined) {
     target.labels = serializeLabels(params.labels);

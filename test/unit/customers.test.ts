@@ -263,7 +263,7 @@ describe('client.customers resource', () => {
       page: 1,
       limit: 10,
     });
-    expect(links.body.paymentLinks?.[0]?.paymentLinkId).toBe('PL-100');
+    expect(links.body?.paymentLinks?.[0]?.paymentLinkId).toBe('PL-100');
     expect(calls[5]?.url).toBe(
       'https://test-api.kashier.io/v2/customers/C-1234567890123/payment-links?page=1&limit=10',
     );

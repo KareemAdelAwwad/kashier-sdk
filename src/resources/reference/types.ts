@@ -11,9 +11,12 @@ export const FEE_INTERACTION_SOURCES = Object.freeze(['POS', 'ECOMMERCE'] as con
 export type FeeInteractionSource = (typeof FEE_INTERACTION_SOURCES)[number];
 
 /**
- * Short bank catalog entry returned by `GET /v2/constants/banks`.
+ * Short bank catalog entry returned by `GET /v2/constants/banks` (`bankNames` array).
  */
 export interface BankConstantShort {
+  readonly ar?: string | undefined;
+  readonly en?: string | undefined;
+  readonly Abbreviation?: string | undefined;
   readonly code?: string | undefined;
   readonly name?: string | undefined;
   readonly arName?: string | undefined;
@@ -24,9 +27,15 @@ export interface BankConstantShort {
 }
 
 /**
- * Detailed bank catalog entry returned by `GET /v2/constants/banks`.
+ * Detailed bank branch catalog entry returned by `GET /v2/constants/banks` (`banks` array).
  */
 export interface BankConstantLong {
+  readonly 'Bank Name'?: string | undefined;
+  readonly 'Arabic Bank Name'?: string | undefined;
+  readonly Abbreviation?: string | undefined;
+  readonly 'Arabic Branch Name'?: string | undefined;
+  readonly 'English Branch Name'?: string | undefined;
+  readonly 'Branch Code'?: number | string | undefined;
   readonly _id?: string | undefined;
   readonly code?: string | undefined;
   readonly name?: string | undefined;
@@ -42,6 +51,7 @@ export interface BankConstantLong {
  * Response payload returned by `GET /v2/constants/banks`.
  */
 export interface BankConstantsResponse {
+  readonly bankNames?: readonly BankConstantShort[] | undefined;
   readonly short?: readonly BankConstantShort[] | undefined;
   readonly long?: readonly BankConstantLong[] | undefined;
   readonly banks?: readonly BankConstantLong[] | undefined;
@@ -55,6 +65,10 @@ export interface BankConstantsResponse {
 export interface CityConstant {
   readonly _id?: string | undefined;
   readonly id?: string | undefined;
+  readonly governorate_id?: string | undefined;
+  readonly city_name_ar?: string | undefined;
+  readonly city_name_en?: string | undefined;
+  readonly value?: string | undefined;
   readonly name?: string | undefined;
   readonly enName?: string | undefined;
   readonly arName?: string | undefined;
@@ -69,6 +83,10 @@ export interface CityConstant {
 export interface CountryConstant {
   readonly _id?: string | undefined;
   readonly id?: string | undefined;
+  readonly abbreviation2?: string | undefined;
+  readonly abbreviation3?: string | undefined;
+  readonly flag?: string | undefined;
+  readonly phone?: string | undefined;
   readonly name?: string | undefined;
   readonly enName?: string | undefined;
   readonly arName?: string | undefined;
@@ -84,7 +102,10 @@ export interface CountryConstant {
  */
 export interface IndustrySector {
   readonly _id?: string | undefined;
-  readonly id?: string | undefined;
+  readonly id?: string | number | undefined;
+  readonly ar?: string | undefined;
+  readonly en?: string | undefined;
+  readonly value?: string | undefined;
   readonly name?: string | undefined;
   readonly enName?: string | undefined;
   readonly arName?: string | undefined;
@@ -97,7 +118,9 @@ export interface IndustrySector {
  */
 export interface IndustryConstant {
   readonly _id?: string | undefined;
-  readonly id?: string | undefined;
+  readonly id?: string | number | undefined;
+  readonly ar?: string | undefined;
+  readonly en?: string | undefined;
   readonly name?: string | undefined;
   readonly enName?: string | undefined;
   readonly arName?: string | undefined;
@@ -128,6 +151,7 @@ export interface CalculatePaymentFeesParams {
  */
 export interface PaymentFeeCalculation {
   readonly amount?: number | string | undefined;
+  readonly originalAmount?: number | string | undefined;
   readonly totalAmount?: number | string | undefined;
   readonly fees?: number | string | undefined;
   readonly merchantFees?: number | string | undefined;

@@ -1,0 +1,61 @@
+# Agreed story breakdown for epic-05-tokens-recurring (build order = table order)
+
+[[entry]]
+id = 1
+type = "story"
+title = "Core CVV/PAN redaction, binary HTTP export, recurring Payment Sessions v3 consent, and dual-host token management"
+description = "Extends canonical CVV/PAN redaction and Web-Standard Uint8Array binary HTTP responses in core, adds backward-compatible recurring SessionAgreement consent with customer.reference validation on client.sessions.create(), and attaches frozen client.tokens covering all 4 fep /v3/cards/* and 3 api /v3/payment/tokenization/tokens* operations with 0 default retries on mutations. Establishes the verified client.tokens foundation that Story 2 extends with CIT/MIT Pay-with-Token charging."
+verify = "Offline Node 20+ and Bun unit/contract suites pass across CVV/PAN redaction, SessionAgreement + E04 webhook pairing, all 7 dual-host token operations, Uint8Array binary export, and 0-retry mutation enforcement."
+covers = ["R1", "R2", "R3"]
+after = ["1.1", "1.2", "1.3", "2.1", "4.1"]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+references = [
+  "parent — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/epic-05-tokens-recurring.md, sections Requirements (R1, R2, R3), Constraints (C1–C6), Done when, Boundaries",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-1–AD-7, AD-10), Consistency conventions, Capability map",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/arch-epic-tokens-recurring.md, sections Codebase grounding, Story seam contracts, Invariants and decisions (AD-29, AD-30, AD-31, AD-34)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/contract.yaml, sections core_extensions, module_layout, client_attachment, sessions_recurring_extension, tokens_resource, wire_dtos",
+  "decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-2, OQ-3"
+]
+
+[[entry]]
+id = 2
+type = "story"
+title = "CIT/MIT Pay-with-Token charging, MEEZA_NOT_ALLOWED outcome helpers, and cross-runtime package gates"
+description = "Builds on Story 1's client.tokens foundation to deliver strict discriminated-union CIT (ECOMMERCE + CVV/3DS, zero ccvToken) and MIT (MOTO and CONTAUTH/RECURRING + agreement.id, OQ-4 safe unions) Pay-with-Token charging on POST fep/v3/orders with 0 default retries and pure getTokenChargeOutcome/isMeezaNotAllowed helpers. Hardens audit:dist for E05 subpath isolation and proves the full E05 surface across Node 20+, Bun, Miniflare workerd, and packaging gates for Story 3's live sandbox suite."
+verify = "Node 20+, Bun, Miniflare workerd, hardened audit:dist (confirming 100% kashier-sdk/webhooks isolation), attw --pack ., publint, and npm pack --dry-run all pass with 50 root exports and 0 CVV/PAN/secret leaks."
+covers = ["R4", "R5"]
+after = [1]
+hitl = false
+risk = "high"
+refine = true
+plan_checkpoint = true
+references = [
+  "parent — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/epic-05-tokens-recurring.md, sections Requirements (R4, R5), Constraints (C1–C6), Done when, Boundaries",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-2, AD-4, AD-5, AD-6, AD-7, AD-9)",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/arch-epic-tokens-recurring.md, sections Codebase grounding, Story seam contracts, Component and state flows, Invariants and decisions (AD-29, AD-32, AD-33, AD-34)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/contract.yaml, sections public_exports, client_attachment, constants, tokens_resource, packaging_and_audit_gates, wire_dtos",
+  "decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-4"
+]
+
+[[entry]]
+id = 3
+type = "story"
+title = "Opt-in sandbox tokens integration suite and OQ-E05-1 through OQ-E05-5 wire verification"
+description = "Verifies Story 2's completed client.tokens and recurring client.sessions surface live: a person supplies local KASHIER_TEST_* credentials (and optional vaulted KASHIER_TEST_CARD_TOKEN/KASHIER_TEST_AGREEMENT_ID/KASHIER_TEST_CUSTOMER_REFERENCE) to run the opt-in tokens sandbox suite against test-api.kashier.io and test-fep.kashier.io. Empirically settles OQ-E05-1 through OQ-E05-5 (and OQ-4 when a vaulted token is supplied), commits scrubbed fixtures plus ADR and synced specs, and skips cleanly without credentials."
+verify = "tokens.sandbox.test.ts skips cleanly with exit 0 when credentials are absent, passes live against test hosts with zero credential/CVV/PAN leakage, and committed fixtures pass sandbox-fixtures.test.ts alongside all offline, workerd, and packaging gates."
+covers = ["R5"]
+after = [2, "1.3"]
+hitl = true
+risk = "medium"
+refine = true
+plan_checkpoint = true
+references = [
+  "parent — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/epic-05-tokens-recurring.md, sections Requirements (R5), Constraints (C1–C6), Done when, Boundaries",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/arch-spine-kashier-sdk-v1/arch-spine-kashier-sdk-v1.md, sections Invariants and decisions (AD-5, AD-10)",
+  "architecture — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/arch-epic-tokens-recurring.md, sections Codebase grounding, Story seam contracts, Open questions (OQ-E05-1–OQ-E05-5)",
+  "contract — _bmad-output/initiative-kashier-sdk-v1/tickets/epic-05-tokens-recurring/arch-epic-tokens-recurring/contract.yaml, sections tokens_resource, wire_dtos, sandbox_integration",
+  "decision — docs/decisions/adr-sandbox-probe-wire-contracts.md, sections OQ-2, OQ-3, OQ-4"
+]

@@ -1,0 +1,653 @@
+schema_version: "1.0.0"
+contract: "saved-cards-and-recurring-cit-mit"
+owning_epic: "epic-05-tokens-recurring"
+status: "final"
+consumers:
+  - "saas-recurring-billing-apps"
+  - "multi-tenant-byok-backends"
+
+exact_optional_property_rule: "All optional fields on public and internal interfaces explicitly include '| undefined' to stay compatible with exactOptionalPropertyTypes: true."
+
+dependencies:
+  core_contract: "../../epic-01-core-client/arch-epic-core-client/contract.yaml"
+  sessions_contract: "../../epic-02-payment-sessions/arch-epic-payment-sessions/contract.yaml"
+  orders_contract: "../../epic-03-orders-reconciliation/arch-epic-orders-reconciliation/contract.yaml"
+  webhooks_contract: "../../epic-04-webhooks/arch-epic-webhooks/contract.yaml"
+  empirical_fixtures:
+    - "../../../../../test/contract/fixtures/probe-summary.json"
+    - "../../../../../test/contract/fixtures/oq-2-cards-auth.json"
+    - "../../../../../test/contract/fixtures/oq-3-session-fields.json"
+    - "../../../../../test/contract/fixtures/oq-4-pay-with-token.json"
+  reused_internal_helpers:
+    - source: "src/core/crypto.ts"
+      symbols: ["createOrderHash", "createTokenizationHash", "create3dsResumeHash"]
+    - source: "src/core/errors.ts"
+      symbols:
+        - "isPlainRecord"
+        - "redactObject"
+        - "redactHeaders"
+        - "scrubString"
+        - "REDACTED_CANONICAL_KEYS"
+        - "KashierError"
+        - "KashierConfigError"
+        - "KashierApiError"
+    - source: "test/integration/_env.ts"
+      symbols: ["loadSandboxEnv"]
+
+core_extensions:
+  errors_redaction:
+    file: "src/core/errors.ts"
+    added_canonical_keys:
+      - "securitycode"
+      - "cvv"
+      - "cvc"
+      - "cvv2"
+      - "pan"
+      - "cardnumber"
+    context_aware_pan_rule: "Inside redactObject(), when descending into a 'card' object, redact any own 'number' string containing 13-19 digits without '*' masking (unmasked PAN) to '[REDACTED]'; preserve already-masked values such as '512345******2346' and unrelated non-card 'number' keys."
+    probe_inheritance: "scripts/probe-sandbox.ts spreads REDACTED_CANONICAL_KEYS into PROBE_REDACTED_KEYS, so test/contract/sandbox-fixtures.test.ts automatically enforces CVV/PAN key redaction across all fixtures."
+  http_transport:
+    files: ["src/core/types.ts", "src/core/http.ts"]
+    response_type_extension:
+      union: "'json' | 'text' | 'binary'"
+      binary_result_shape:
+        type: "BinaryResponse"
+        fields:
+          data: "Uint8Array"
+          contentType: "string | undefined"
+          contentDisposition: "string | undefined"
+      binary_behavior: "On response.ok with responseType === 'binary', read await response.arrayBuffer() into new Uint8Array(...) (zero Node Buffer; 204 returns empty Uint8Array). On !response.ok, decode bytes with new TextDecoder('utf-8') and route through normalizeApiError()."
+      accept_header_rule: "Do not force Accept: application/json when responseType === 'binary'."
+    request_spec_extension:
+      field: "extraSecrets?: readonly string[] | undefined"
+      rule: "Appended to HttpClient requestSecrets alongside credentials and Kashier-Hash so raw PAN (>= 13 chars) on POST /v3/cards/tokens can never leak into error messages, causes, or rawBody. Never pass short 3-4 digit CVVs as literal extraSecrets."
+
+module_layout:
+  supersedes_spine_scaffold: "Supersedes Architecture Spine Capability Map single-file src/resources/tokens.ts per AGENTS.md §1 and AD-29."
+  resource_directory: "src/resources/tokens/"
+  sessions_extension_directory: "src/resources/sessions/"
+  files:
+    - path: "src/resources/tokens/types.ts"
+      responsibility: "Readonly constants, customer fep DTOs, merchant api DTOs, strict CIT/MIT PayWithTokenParams discriminated union, PayWithTokenResult, TokenChargeAssessment, and public TokensResource interface."
+      imports: ["../../core/types (type-only)", "../../types/common (type-only)"]
+    - path: "src/resources/tokens/validation.ts"
+      responsibility: "Pre-flight KashierConfigError guards (never echoing PAN/CVV/secrets): path-segment checks, customer query validation, PCI card tokenization serializer, merchant list query whitelist, and CIT/MIT runtime invariants (rejecting ccvToken, enforcing securityCode/agreement.id, mutually exclusive planId/plandId)."
+      imports: ["../../core/errors", "../../types/common", "./types"]
+    - path: "src/resources/tokens/outcomes.ts"
+      responsibility: "Pure synchronous fail-closed companion helpers isMeezaNotAllowed() and getTokenChargeOutcome()."
+      imports: ["../../core/errors", "./types"]
+    - path: "src/resources/tokens/customer.ts"
+      responsibility: "Internal createCustomerTokenOps(http, credentials) wiring the 4 fep /v3/cards/* endpoints with Kashier-Hash tokenization auth (OQ-2)."
+      imports: ["../../core/errors", "../../core/http", "../../core/types", "./types", "./validation"]
+    - path: "src/resources/tokens/merchant.ts"
+      responsibility: "Internal createMerchantTokenOps(http, credentials) wiring the 3 api /v3/payment/tokenization/tokens* governance endpoints with raw secretKey auth and binary export."
+      imports: ["../../core/http", "../../core/types", "./types", "./validation"]
+    - path: "src/resources/tokens/pay.ts"
+      responsibility: "Internal createPayWithTokenOp(http, credentials) wiring POST fep/v3/orders with Kashier-Hash order auth, 0 default retries, and HTTP 200 business-outcome passthrough."
+      imports: ["../../core/http", "../../core/types", "./types", "./validation"]
+    - path: "src/resources/tokens/index.ts"
+      responsibility: "Internal createTokensResource(http, credentials) (never exported from src/index.ts) assembling frozen Object.freeze<TokensResource> and barrel re-exporting public types, constants, and outcome helpers."
+      imports: ["../../core/http", "../../core/types", "./customer", "./merchant", "./outcomes", "./pay", "./types"]
+    - path: "src/resources/sessions/validation.ts"
+      responsibility: "Extracted from src/resources/sessions/index.ts (479 lines) to stay well under ~500 lines; adds SessionAgreement validation and mandatory customer.reference pre-flight guard for card-saving/recurring sessions."
+      imports: ["../../core/errors", "../../types/common", "./types"]
+  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/tokens/index.ts -> {customer,merchant,pay,outcomes,types}.ts -> {validation.ts, src/core/*, src/types/common.ts}"
+  zero_sibling_cross_imports: "Files under src/resources/tokens/ MUST NOT import from src/resources/sessions/, src/resources/orders/, src/resources/webhooks/, or src/webhooks/."
+  subpath_isolation_invariant: "src/webhooks/index.ts and dist/webhooks.{mjs,cjs} (plus transitive chunks) remain 100% isolated from src/resources/tokens/, /v3/cards/*, /v3/orders, and HttpClient."
+  file_size_target: "<= ~500 lines per source file"
+
+public_exports:
+  subpath_webhooks:
+    entry: "./webhooks"
+    changes: "NONE (remains 15 value exports; 100% isolated from E05)"
+  root_delta:
+    entry: "."
+    source: "src/index.ts"
+    added_values:
+      - "CARD_BRANDS"
+      - "RECURRING_INTERACTION_SOURCES"
+      - "TOKEN_CHARGE_ERROR_CODES"
+      - "TOKEN_CHARGE_OUTCOMES"
+      - "getTokenChargeOutcome"
+      - "isMeezaNotAllowed"
+    total_root_value_exports_after_e05: 50
+    added_types:
+      - "CardBrand"
+      - "CreateCardTokenParams"
+      - "CreateCardTokenResult"
+      - "CreatedCardToken"
+      - "CreatedCardTokenAgreement"
+      - "CustomerCardTokenDetails"
+      - "CustomerSavedCard"
+      - "CustomerSavedCardsResponse"
+      - "CustomerSavedPaymentMethod"
+      - "DeleteCustomerTokenResponse"
+      - "DeleteMerchantTokenResponse"
+      - "ExportMerchantTokensResult"
+      - "GetCustomerTokenParams"
+      - "ListMerchantTokensParams"
+      - "MerchantTokenListResponse"
+      - "MerchantTokenPagination"
+      - "MerchantTokenSortType"
+      - "PayWithTokenAuthentication"
+      - "PayWithTokenBaseParams"
+      - "PayWithTokenCardSummary"
+      - "PayWithTokenCitParams"
+      - "PayWithTokenConnectedAccount"
+      - "PayWithTokenCustomerParams"
+      - "PayWithTokenInstallments"
+      - "PayWithTokenMotoParams"
+      - "PayWithTokenOrderParams"
+      - "PayWithTokenOrderResponse"
+      - "PayWithTokenParams"
+      - "PayWithTokenReconciliationParams"
+      - "PayWithTokenRecurringParams"
+      - "PayWithTokenResult"
+      - "RecurringChargeInteractionSource"
+      - "SavedCardToken"
+      - "SessionAgreement"
+      - "SessionAgreementAmountVariability"
+      - "SessionAgreementFrequency"
+      - "TokenAgreementType"
+      - "TokenCardExpiry"
+      - "TokenChargeAssessment"
+      - "TokenChargeErrorCode"
+      - "TokenChargeOutcome"
+      - "TokenChargeOutcomeInput"
+      - "TokenLocalizedMessage"
+      - "TokensResource"
+    forbidden_exports:
+      - "createTokensResource"
+      - "createCustomerTokenOps"
+      - "createMerchantTokenOps"
+      - "createPayWithTokenOp"
+      - "HttpClient"
+      - "MerchantCredentials"
+      - "default"
+
+client_attachment:
+  class: "Kashier"
+  property: "readonly tokens: TokensResource"
+  encapsulation: "Constructed privately inside Kashier with createTokensResource(this.#http, this.#credentials) and frozen via Object.freeze; TokensResource is exported strictly as a public TypeScript interface (AD-16, AD-29)."
+  public_instance_keys_after_e05:
+    - "crypto"
+    - "merchantId"
+    - "mode"
+    - "orders"
+    - "sessions"
+    - "tokens"
+    - "webhooks"
+  tokens_resource_keys:
+    - "charge"
+    - "create"
+    - "delete"
+    - "deleteByCustomer"
+    - "export"
+    - "get"
+    - "getChargeOutcome"
+    - "isMeezaNotAllowed"
+    - "list"
+    - "listByCustomer"
+
+constants:
+  CARD_BRANDS:
+    type: "readonly ['Visa', 'Mastercard', 'MEEZA']"
+    frozen: true
+    note: "CardBrand widens this with (string & {}). Meeza is identified post-payment via cardBrand: 'MEEZA', never passed as paymentMethod.type."
+  RECURRING_INTERACTION_SOURCES:
+    type: "readonly ['CONTAUTH', 'RECURRING']"
+    frozen: true
+    note: "Safe OQ-4 union for MIT recurring charges; CONTAUTH is documented in recurring.md and RECURRING in pay-with-token.md."
+  TOKEN_CHARGE_ERROR_CODES:
+    type: "Readonly<{ MEEZA_NOT_ALLOWED: 'MEEZA_NOT_ALLOWED' }>"
+    frozen: true
+  TOKEN_CHARGE_OUTCOMES:
+    type: "readonly ['captured', 'authentication_required', 'declined', 'pending', 'unknown']"
+    frozen: true
+
+sessions_recurring_extension:
+  file_types: "src/resources/sessions/types.ts"
+  file_validation: "src/resources/sessions/validation.ts"
+  backward_compatibility: "100% compatible with existing E02 callers passing minimal SessionAgreementBase ({ type: 'RECURRING' | 'UNSCHEDULED' }) or custom <TAgreement extends SessionAgreementBase>."
+  types:
+    SessionAgreementAmountVariability: "'FIXED' | 'VARIABLE' | (string & {})"
+    SessionAgreementFrequency: "'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY' | 'AD_HOC' | (string & {})"
+    SessionAgreement:
+      extends: "SessionAgreementBase"
+      fields:
+        type: "SessionAgreementType ('RECURRING' | 'UNSCHEDULED')"
+        amountVariability: "SessionAgreementAmountVariability | undefined"
+        paymentFrequency: "SessionAgreementFrequency | undefined"
+        expiryDate: "string | Date | undefined (Date serialized via toISOString(); ISO string validated)"
+        minimumDaysBetweenPayments: "number | undefined (positive integer >= 1 when provided)"
+        maximumAmountPerPayment: "number | string | undefined (positive finite number or non-empty numeric string when provided)"
+        numberOfPayments: "number | undefined (positive integer >= 1 when provided)"
+        id: "string | undefined (non-empty trimmed string when provided)"
+    CreatePaymentSessionParams: "Default generic parameter updated to <TAgreement extends SessionAgreementBase = SessionAgreement>."
+    PaymentSessionParamsEcho: "agreement typed as Readonly<SessionAgreement & Record<string, unknown>> | undefined."
+  preflight_rules:
+    error_class: "KashierConfigError"
+    rules:
+      - "saveCard: when provided, strictly 'optional' | 'forced'"
+      - "retrieveSavedCard: when provided, boolean"
+      - "interactionSource: when provided, strictly 'ECOMMERCE' | 'MOTO' | 'RECURRING'"
+      - "agreement: when provided, non-null plain object with type strictly 'RECURRING' | 'UNSCHEDULED'; strip undefined optional keys; validate expiryDate, minimumDaysBetweenPayments, maximumAmountPerPayment, numberOfPayments, id when defined; preserve extra custom keys on caller-extended <TAgreement>"
+      - "customer.reference guard: REQUIRED (non-empty trimmed string) whenever saveCard !== undefined || retrieveSavedCard === true || interactionSource === 'RECURRING' || agreement !== undefined"
+  webhook_pairing: "Pairs read-only with E04 PaymentWebhookData fields (cardToken, cardDataToken, agreementId, customerReference, card, agreement) returned by parsePaymentWebhook / client.webhooks.parsePayment."
+
+tokens_resource:
+  interface: "TokensResource"
+  customer_fep_methods:
+    listByCustomer:
+      signature: "(customerReference: string, options?: RequestOptions) => Promise<CustomerSavedCardsResponse>"
+      http:
+        method: "GET"
+        host: "fep"
+        path: "/v3/cards/customer"
+        auth: "kashierHash"
+        hash: "{ kind: 'tokenization', customerReference }"
+        query: "{ merchantId: credentials.merchantId, customerReference }"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "customerReference: non-empty trimmed string"
+      empirical_note: "OQ-2 verified Kashier-Hash alone accepted on test-fep.kashier.io; empty customer returns HTTP 400 ('There are no cards with this token.') normalized to KashierValidationError."
+
+    get:
+      signature: "(token: string, params: GetCustomerTokenParams, options?: RequestOptions) => Promise<CustomerCardTokenDetails>"
+      params_type:
+        GetCustomerTokenParams:
+          customerReference: "string (required to compute Kashier-Hash /?tokenization={merchantId}.{customerReference})"
+      http:
+        method: "GET"
+        host: "fep"
+        path: "/v3/cards/tokens/{encodeURIComponent(token)}"
+        auth: "kashierHash"
+        hash: "{ kind: 'tokenization', customerReference }"
+        query: "{ merchantId: credentials.merchantId, customerReference }"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "token: non-empty trimmed string; rejects '.' and '..'"
+          - "params: non-null plain object with non-empty trimmed customerReference"
+      sandbox_verification_flag: "OQ-E05-3"
+
+    deleteByCustomer:
+      signature: "(token: string, customerReference: string, options?: RequestOptions) => Promise<DeleteCustomerTokenResponse>"
+      http:
+        method: "DELETE"
+        host: "fep"
+        path: "/v3/cards/tokens/{encodeURIComponent(token)}"
+        auth: "kashierHash"
+        hash: "{ kind: 'tokenization', customerReference }"
+        query: "{ merchantId: credentials.merchantId, customerReference }"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "token: non-empty trimmed string; rejects '.' and '..'"
+          - "customerReference: non-empty trimmed string"
+      empirical_note: "OQ-2 verified mandatory merchantId query param (omitting it returns HTTP 404) and Kashier-Hash alone returns HTTP 200 { status: 'SUCCESS', messages, response: { token, merchantId, customerReference } }."
+
+    create:
+      signature: "(params: CreateCardTokenParams, options?: RequestOptions) => Promise<CreateCardTokenResult>"
+      http:
+        method: "POST"
+        host: "fep"
+        path: "/v3/cards/tokens"
+        auth: "kashierHash"
+        hash: "{ kind: 'tokenization', customerReference }"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+        extra_secrets: "[normalizedPan] (never CVV)"
+      required_jsdoc_warning: "PCI DSS SAQ-D WARNING: Transmits raw card PAN/CVV from your server. Prefer Hosted Payment Sessions (client.sessions.create({ saveCard: 'forced' })) to remain in PCI SAQ-A scope unless your infrastructure is PCI-DSS certified."
+      preflight_validation:
+        error_class: "KashierConfigError (never echoes raw PAN or CVV in error messages)"
+        rules:
+          - "params: non-null plain object"
+          - "customerReference: non-empty trimmed string"
+          - "card: non-null plain object"
+          - "card.number: string of 13-19 ASCII digits (spaces/hyphens stripped or rejected; never echoed in errors)"
+          - "card.expiry: plain object with month matching /^(0[1-9]|1[0-2])$/ and year matching /^\\d{2}(\\d{2})?$/"
+          - "card.nameOnCard: optional non-empty trimmed string"
+          - "card.securityCode: optional string matching /^\\d{3,4}$/ (never echoed in errors)"
+      body_serialization: "{ merchantId, customerReference, paymentMethod: { type: 'CARD', card: { number, expiry: { month, year }, ...(nameOnCard), ...(securityCode) } }, customer: { reference: customerReference } }"
+      sandbox_verification_flag: "OQ-E05-3"
+
+  merchant_api_methods:
+    list:
+      signature: "(params?: ListMerchantTokensParams, options?: RequestOptions) => Promise<MerchantTokenListResponse>"
+      http:
+        method: "GET"
+        host: "api"
+        path: "/v3/payment/tokenization/tokens"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      query_whitelist:
+        allowed_keys: ["page", "limit", "sortType"]
+        preflight_validation:
+          - "page: when provided, positive integer >= 1"
+          - "limit: when provided, positive integer >= 1"
+          - "sortType: when provided, strictly 1 | -1"
+        omission_rule: "Strip runtime undefined keys; never forward unknown query keys (Kashier returns HTTP 400 on unrecognized params)."
+      response_handling: "Preserves raw paginated envelope { message, data: SavedCardToken[], pagination } without double-nesting (AD-5)."
+      sandbox_verification_flag: "OQ-E05-1"
+
+    export:
+      signature: "(options?: RequestOptions) => Promise<ExportMerchantTokensResult>"
+      http:
+        method: "GET"
+        host: "api"
+        path: "/v3/payment/tokenization/tokens/export"
+        auth: "secretKey"
+        response_type: "binary"
+        default_retries: "config.maxRetries (default 2, safe GET policy)"
+      response_handling: "Returns { data: Uint8Array, contentType, contentDisposition } via pure Web Standard response.arrayBuffer(). Non-2xx responses decode error bytes as UTF-8 and normalize via normalizeApiError()."
+      sandbox_verification_flag: "OQ-E05-2"
+
+    delete:
+      signature: "(token: string, options?: RequestOptions) => Promise<DeleteMerchantTokenResponse>"
+      http:
+        method: "DELETE"
+        host: "api"
+        path: "/v3/payment/tokenization/tokens/{encodeURIComponent(token)}"
+        auth: "secretKey"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      preflight_validation:
+        error_class: "KashierConfigError"
+        rules:
+          - "token: non-empty trimmed string; rejects '.' and '..'"
+      sandbox_verification_flag: "OQ-E05-1"
+
+  pay_with_token_method:
+    charge:
+      signature: "(params: PayWithTokenParams, options?: RequestOptions) => Promise<PayWithTokenResult>"
+      http:
+        method: "POST"
+        host: "fep"
+        path: "/v3/orders"
+        auth: "kashierHash"
+        hash: "{ kind: 'order', orderReference: order.reference, amount: order.amount, currency: order.currency, customerReference: customer.reference }"
+        response_type: "json"
+        default_retries: 0
+        idempotency_key_header: "never_emitted"
+      discriminated_union_variants:
+        cit_ecommerce:
+          interactionSource: "'ECOMMERCE'"
+          required: ["cardToken", "securityCode (3-4 digits)", "order", "customer"]
+          optional: ["enable3DS (default true)", "installments ({ planId } | { plandId })", "origin", "connectedAccount", "reconciliation", "metaData", "timestamp"]
+          forbidden: ["agreement", "ccvToken"]
+        mit_moto:
+          interactionSource: "'MOTO'"
+          required: ["cardToken", "order", "customer"]
+          optional: ["enable3DS (false | undefined; serialized as false)", "origin", "connectedAccount", "reconciliation", "metaData", "timestamp"]
+          forbidden: ["securityCode", "agreement", "installments", "ccvToken"]
+        mit_recurring:
+          interactionSource: "'CONTAUTH' | 'RECURRING' (OQ-4 safe union; CONTAUTH recommended per recurring.md)"
+          required: ["cardToken", "agreement: { id: string }", "order", "customer"]
+          optional: ["enable3DS (false | undefined; serialized as false)", "origin", "connectedAccount", "reconciliation", "metaData", "timestamp"]
+          forbidden: ["securityCode", "installments", "ccvToken"]
+      preflight_validation:
+        error_class: "KashierConfigError (never echoes securityCode or secrets)"
+        rules:
+          - "params: non-null plain object"
+          - "Explicitly reject any own defined 'ccvToken' property (top-level or nested) with KashierConfigError explaining Kashier v3 uses securityCode, not ccvToken"
+          - "cardToken: required non-empty trimmed string"
+          - "order: required plain object with non-empty trimmed reference, strict non-empty numeric string amount (preserving exact decimal formatting for Kashier-Hash per AD-6), currency in ChargeCurrency ('EGP' | 'USD' | 'GBP' | 'EUR'), optional description string"
+          - "customer: required plain object with non-empty trimmed reference"
+          - "CIT ('ECOMMERCE'): securityCode required string matching /^\\d{3,4}$/; agreement must be undefined; enable3DS boolean when provided (defaults to true); installments when provided must specify exactly one non-empty trimmed planId OR plandId (never both)"
+          - "MIT ('MOTO'): securityCode, agreement, installments must be undefined; enable3DS must be undefined or false (serialized as false)"
+          - "MIT ('CONTAUTH' | 'RECURRING'): agreement required plain object with non-empty trimmed id; securityCode and installments must be undefined; enable3DS must be undefined or false (serialized as false)"
+          - "connectedAccount: when provided, accepts string MID or { merchantId: string } (serialized as { merchantId } per OpenAPI PayWithTokenRequest)"
+          - "reconciliation: when provided, validates webhookUrl (http/https URL when defined), merchantRedirect (non-empty trimmed string when defined — do not double-encode), redirect (boolean when defined)"
+          - "timestamp: optional non-empty trimmed string; defaults to new Date().toISOString() when omitted"
+      body_serialization: "Auto-injects apiOperation: 'PAY', merchantId: credentials.merchantId, paymentMethod: { type: 'CARD', card: { cardToken, ...(securityCode), ...(agreement), enable3DS } }, order, customer, interactionSource, timestamp, plus defined optional blocks (installments, origin, connectedAccount, reconciliation, metaData)."
+      response_handling: "Returns raw-faithful PayWithTokenResult on HTTP 200 without throwing on business declines (status: 'FAILURE', MEEZA_NOT_ALLOWED) or 3DS challenges (status: 'AUTHENTICATION_INITIATED') per AD-4/AD-5."
+      sandbox_verification_flag: "OQ-E05-4"
+
+  companion_helpers:
+    isMeezaNotAllowed:
+      signature: "(input: unknown) => boolean"
+      pure_sync: true
+      never_throws: true
+      detection_rules:
+        - "Inspects KashierApiError fields (code, cause, message, messages.en/ar, rawBody) and HTTP 200 PayWithTokenResult fields (status, transactionResponseCode, response.transactionResponseCode, response.error, error, messages, response.messages) for exact 'MEEZA_NOT_ALLOWED' match."
+    getTokenChargeOutcome:
+      signature: "(input: PayWithTokenResult | TokenChargeOutcomeInput) => TokenChargeAssessment"
+      pure_sync: true
+      never_throws: true
+      truth_matrix:
+        - condition: "isMeezaNotAllowed(input) === true"
+          outcome: "declined"
+          isCaptured: false
+          requires3DS: false
+          isMeezaNotAllowed: true
+        - condition: "response.status === 'AUTHENTICATION_INITIATED' || response.transactionResponseCode === 'AUTHENTICATION_IN_PROGRESS' || non-empty response.authentication.redirectUrl"
+          outcome: "authentication_required"
+          isCaptured: false
+          requires3DS: true
+          isMeezaNotAllowed: false
+        - condition: "response.status in ['CAPTURED', 'AUTHORIZED'] && (response.result === 'SUCCESS' || response.result === undefined)"
+          outcome: "captured"
+          isCaptured: true
+          requires3DS: false
+          isMeezaNotAllowed: false
+        - condition: "response.status in ['FAILED', 'FAILURE', 'REJECTED'] || response.result === 'FAILURE' || top-level status === 'FAILURE'"
+          outcome: "declined"
+          isCaptured: false
+          requires3DS: false
+          isMeezaNotAllowed: false
+        - condition: "response.status in ['PENDING', 'INITIATED']"
+          outcome: "pending"
+          isCaptured: false
+          requires3DS: false
+          isMeezaNotAllowed: false
+        - condition: "malformed or unrecognized payload"
+          outcome: "unknown"
+          isCaptured: false
+          requires3DS: false
+          isMeezaNotAllowed: false
+
+packaging_and_audit_gates:
+  audit_dist_additions:
+    file: "scripts/audit-dist.mjs"
+    added_webhooks_forbidden_markers:
+      - "/\\/v3\\/cards\\//"
+      - "/\\/v3\\/orders\\b/"
+    added_forbidden_identifiers:
+      - "createTokensResource"
+      - "createSessionsResource"
+      - "createOrdersResource"
+  workerd_smoke:
+    file: "test/runtime/workerd.test.ts"
+    checks:
+      - "client.tokens.listByCustomer / deleteByCustomer (Kashier-Hash tokenization auth + merchantId query)"
+      - "client.tokens.list / export (Uint8Array binary response over Web Standards) / delete"
+      - "client.tokens.charge (CIT + MIT CONTAUTH order Kashier-Hash, 0 retries, getChargeOutcome, isMeezaNotAllowed)"
+      - "client.tokens.create CVV/PAN redaction on error"
+      - "client.sessions.create with recurring SessionAgreement and customer.reference pre-flight guard"
+      - "dist/webhooks.mjs remains 100% isolated"
+
+wire_dtos:
+  TokenLocalizedMessage:
+    en: "string | undefined"
+    ar: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  TokenCardExpiry:
+    month: "string (two-digit '01'-'12')"
+    year: "string (two- or four-digit year)"
+  CustomerSavedCard:
+    expiry: "TokenCardExpiry | undefined"
+    number: "string | undefined (masked card number, e.g. '512345******2346')"
+    nameOnCard: "string | undefined"
+    cardToken: "string | undefined"
+    cardBrand: "CardBrand | undefined"
+    type: "string | undefined (e.g. 'perm')"
+    index_signature: "readonly [key: string]: unknown"
+  CustomerSavedPaymentMethod:
+    type: "'CARD' | (string & {})"
+    card: "CustomerSavedCard | undefined"
+    customer: "{ readonly reference?: string | undefined; readonly customerIp?: string | undefined } | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  CustomerSavedCardsResponse:
+    status: "string | undefined"
+    messages: "TokenLocalizedMessage | undefined"
+    response: "{ readonly paymentMethods?: readonly CustomerSavedPaymentMethod[] | undefined; readonly [key: string]: unknown } | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  CustomerCardTokenDetails:
+    status: "string | undefined"
+    messages: "TokenLocalizedMessage | undefined"
+    response: "{ readonly paymentMethod?: { readonly type?: string | undefined; readonly card?: CreatedCardToken | undefined; readonly [key: string]: unknown } | undefined; readonly [key: string]: unknown } | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  DeleteCustomerTokenResponse:
+    status: "string | undefined"
+    messages: "TokenLocalizedMessage | undefined"
+    response: "{ readonly token?: string | undefined; readonly merchantId?: string | undefined; readonly customerReference?: string | undefined; readonly [key: string]: unknown } | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  CreateCardTokenParams:
+    customerReference: "string"
+    card: "{ readonly number: string; readonly expiry: TokenCardExpiry; readonly nameOnCard?: string | undefined; readonly securityCode?: string | undefined }"
+  CreatedCardTokenAgreement:
+    type: "string | undefined"
+    id: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  CreatedCardToken:
+    number: "string | undefined (masked card number)"
+    nameOnCard: "string | undefined"
+    expiry: "TokenCardExpiry | undefined"
+    cardToken: "string | undefined"
+    cardDataToken: "string | undefined"
+    cvvToken: "string | undefined (raw single-use CVV token from OpenAPI TokenizationSavedCard — distinct from forbidden non-existent 'ccvToken')"
+    type: "string | undefined (e.g. 'perm')"
+    agreement: "CreatedCardTokenAgreement | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  CreateCardTokenResult:
+    status: "string | undefined"
+    messages: "TokenLocalizedMessage | undefined"
+    response: "{ readonly paymentMethod?: { readonly type?: string | undefined; readonly card?: CreatedCardToken | undefined; readonly [key: string]: unknown } | undefined; readonly [key: string]: unknown } | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  ListMerchantTokensParams:
+    page: "number | undefined"
+    limit: "number | undefined"
+    sortType: "MerchantTokenSortType | undefined (1 | -1)"
+  SavedCardToken:
+    token: "string"
+    cardNumber: "string | undefined (masked card number, exact wire key on api /v3/payment/tokenization/tokens)"
+    cardHolderName: "string | undefined (exact wire key on api, distinct from fep nameOnCard)"
+    customerReference: "string | undefined"
+    agreementId: "string | undefined"
+    agreementType: "TokenAgreementType | (string & {}) | undefined"
+    agreementExpiry: "string | undefined (ISO timestamp or literal 'N/A')"
+    index_signature: "readonly [key: string]: unknown"
+  MerchantTokenPagination:
+    total: "number | undefined"
+    limit: "number | undefined"
+    page: "number | undefined"
+    pages: "number | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  MerchantTokenListResponse:
+    message: "string | undefined"
+    data: "readonly SavedCardToken[] | undefined"
+    pagination: "MerchantTokenPagination | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  ExportMerchantTokensResult:
+    data: "Uint8Array"
+    contentType: "string | undefined"
+    contentDisposition: "string | undefined"
+  DeleteMerchantTokenResponse:
+    message: "string | undefined"
+    status: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  PayWithTokenOrderParams:
+    reference: "string"
+    amount: "string (strict decimal string for exact Kashier-Hash signing per AD-6)"
+    currency: "ChargeCurrency ('EGP' | 'USD' | 'GBP' | 'EUR')"
+    description: "string | undefined"
+  PayWithTokenCustomerParams:
+    reference: "string"
+  PayWithTokenConnectedAccount: "string | { readonly merchantId: string }"
+  PayWithTokenReconciliationParams:
+    webhookUrl: "string | undefined"
+    merchantRedirect: "string | undefined"
+    redirect: "boolean | undefined"
+  PayWithTokenInstallments:
+    union:
+      - "{ readonly planId: string; readonly plandId?: never }"
+      - "{ readonly plandId: string; readonly planId?: never }"
+  PayWithTokenAuthentication:
+    channel: "string | undefined"
+    purpose: "string | undefined"
+    redirectHtml: "string | undefined"
+    redirectUrl: "string | undefined"
+    version: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  PayWithTokenCardSummary:
+    cardBrand: "CardBrand | undefined"
+    storedOnFile: "string | undefined"
+    number: "string | undefined (masked)"
+    nameOnCard: "string | undefined"
+    expiry: "TokenCardExpiry | undefined"
+    cardToken: "string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  PayWithTokenOrderResponse:
+    apiOperation: "string | undefined"
+    operation: "string | undefined"
+    currency: "ChargeCurrency | (string & {}) | undefined"
+    result: "string | undefined"
+    status: "string | undefined"
+    authenticationStatus: "string | undefined"
+    amount: "number | string | undefined"
+    orderId: "string | undefined"
+    merchantOrderId: "string | undefined"
+    orderReference: "string | undefined"
+    transactionId: "string | undefined"
+    transactionResponseCode: "string | undefined"
+    transactionResponseMessage: "TokenLocalizedMessage | undefined"
+    interactionSource: "string | undefined"
+    authentication: "PayWithTokenAuthentication | undefined"
+    paymentMethod: "{ readonly type?: string | undefined; readonly card?: PayWithTokenCardSummary | undefined; readonly [key: string]: unknown } | undefined"
+    merchantRedirectUrl: "string | undefined"
+    error: "Record<string, unknown> | string | undefined"
+    messages: "TokenLocalizedMessage | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  PayWithTokenResult:
+    status: "string | undefined"
+    messages: "TokenLocalizedMessage | undefined"
+    showCaptcha: "boolean | undefined"
+    response: "PayWithTokenOrderResponse | undefined"
+    error: "Record<string, unknown> | string | undefined"
+    index_signature: "readonly [key: string]: unknown"
+  TokenChargeAssessment:
+    outcome: "TokenChargeOutcome ('captured' | 'authentication_required' | 'declined' | 'pending' | 'unknown')"
+    isCaptured: "boolean"
+    requires3DS: "boolean"
+    redirectUrl: "string | undefined"
+    isMeezaNotAllowed: "boolean"
+    status: "string | undefined"
+    transactionResponseCode: "string | undefined"
+    reason: "string"
+
+sandbox_integration:
+  file: "test/integration/tokens.sandbox.test.ts"
+  env_loader: "loadSandboxEnv() from test/integration/_env.ts extended with optional cardToken (KASHIER_TEST_CARD_TOKEN), agreementId (KASHIER_TEST_AGREEMENT_ID), customerReference (KASHIER_TEST_CUSTOMER_REFERENCE)"
+  safety_guards:
+    - "Forced mode: 'test' with fetch wrapper rejecting any non-(test-api.kashier.io | test-fep.kashier.io) host"
+    - "Assert zero Idempotency-Key headers and zero 'Bearer ' Authorization prefixes"
+    - "Assert zero secret, Kashier-Hash, CVV, or raw PAN leakage in errors"
+    - "Any recorded fixtures under test/contract/fixtures/ mask MIDs to MID-TEST-REDACTED, mask card numbers, redact secrets/CVVs/PANs/hashes/UUIDs/PII, and pass test/contract/sandbox-fixtures.test.ts"
+  open_observations:
+    - "OQ-E05-1 [UNPROBED]: GET/DELETE api/v3/payment/tokenization/tokens* live list envelope, sortType, agreementExpiry, and nonexistent delete shape."
+    - "OQ-E05-2 [UNPROBED]: GET api/v3/payment/tokenization/tokens/export live Content-Type, Content-Disposition, and binary vs. text/JSON format."
+    - "OQ-E05-3 [UNPROBED]: GET/POST fep/v3/cards/tokens* live customerReference query behavior and sandbox PCI gating on standalone createToken."
+    - "OQ-E05-4 [UNPROBED / OQ-4]: POST fep/v3/orders with vaulted KASHIER_TEST_CARD_TOKEN confirming kashierHash-only auth, cardToken wire key, CONTAUTH vs. RECURRING, planId vs. plandId, connectedAccount shape, and MEEZA_NOT_ALLOWED placement."
+    - "OQ-E05-5 [UNPROBED]: POST api/v3/payment/sessions live acceptance of extended recurring SessionAgreement schedule fields."

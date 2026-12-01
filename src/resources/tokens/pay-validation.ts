@@ -46,9 +46,24 @@ function requireNonEmptyString(value: unknown, fieldName: string): string {
   return trimmed;
 }
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function validateHttpUrl(value: unknown, fieldName: string): string {
   const trimmed = requireNonEmptyString(value, fieldName);
-  if (!/^https?:\/\//i.test(trimmed)) {
+  if (
+    /\s/.test(trimmed) ||
+    hasControlChars(trimmed) ||
+    !/^https?:\/\//i.test(trimmed) ||
+    /^https?:\/\/[/\\]/i.test(trimmed)
+  ) {
     throw new KashierConfigError(
       `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
     );
@@ -61,7 +76,10 @@ function validateHttpUrl(value: unknown, fieldName: string): string {
       `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
     );
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    parsed.hostname.length === 0
+  ) {
     throw new KashierConfigError(`Invalid ${fieldName}: URL protocol must be http: or https:.`);
   }
   return trimmed;
@@ -110,7 +128,7 @@ function validateReconciliation(value: unknown): Record<string, unknown> | undef
     out.webhookUrl = validateHttpUrl(value.webhookUrl, 'reconciliation.webhookUrl');
   }
   if (value.merchantRedirect !== undefined) {
-    out.merchantRedirect = requireNonEmptyString(
+    out.merchantRedirect = validateHttpUrl(
       value.merchantRedirect,
       'reconciliation.merchantRedirect',
     );

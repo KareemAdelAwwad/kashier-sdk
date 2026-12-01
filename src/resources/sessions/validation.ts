@@ -40,9 +40,24 @@ function requirePositiveInteger(value: unknown, fieldName: string): number {
   return value;
 }
 
+function hasControlChars(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code <= 0x1f || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function validateHttpUrl(value: unknown, fieldName: string): string {
   const trimmed = requireTrimmedString(value, fieldName);
-  if (!/^https?:\/\//i.test(trimmed)) {
+  if (
+    /\s/.test(trimmed) ||
+    hasControlChars(trimmed) ||
+    !/^https?:\/\//i.test(trimmed) ||
+    /^https?:\/\/[/\\]/i.test(trimmed)
+  ) {
     throw new KashierConfigError(
       `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
     );
@@ -55,7 +70,10 @@ function validateHttpUrl(value: unknown, fieldName: string): string {
       `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
     );
   }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    parsed.hostname.length === 0
+  ) {
     throw new KashierConfigError(`Invalid ${fieldName}: URL protocol must be http: or https:.`);
   }
   return trimmed;

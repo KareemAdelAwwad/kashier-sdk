@@ -167,14 +167,17 @@ describe('scripts/audit-dist.mjs AST analyzer and dist verifier', () => {
       fs.rmSync(depsDir, { recursive: true, force: true });
     }
 
-    // 5. E05 route/factory markers (/v3/cards/, /v3/orders, createTokensResource, createSessionsResource, createOrdersResource) fail in dist/webhooks.*
+    // 5. E05 route/factory markers (/v3/cards/, /v3/orders, createTokensResource, sub-factories, createSessionsResource, createOrdersResource) fail in dist/webhooks.*
     const e05LeakDir = writeTempDist({
       'webhooks.mjs': 'export { verify } from "./webhooks-e05.mjs";\n',
       'webhooks-e05.mjs': `
         const a = createTokensResource();
         const b = createSessionsResource$1();
         const c = createOrdersResource2();
-        export const verify = () => ["/v3/cards/customer", "/v3/orders", a, b, c];
+        const d = createCustomerTokenOps();
+        const e = createMerchantTokenOps$1();
+        const f = createPayWithTokenOp2();
+        export const verify = () => ["/v3/cards/customer", "/v3/orders", a, b, c, d, e, f];
       `,
     });
     try {
@@ -183,6 +186,9 @@ describe('scripts/audit-dist.mjs AST analyzer and dist verifier', () => {
       expect(res.errors.some((e: string) => e.includes('/v3/cards/ endpoint'))).toBe(true);
       expect(res.errors.some((e: string) => e.includes('/v3/orders endpoint'))).toBe(true);
       expect(res.errors.some((e: string) => e.includes('createTokensResource'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('createCustomerTokenOps'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('createMerchantTokenOps$1'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('createPayWithTokenOp2'))).toBe(true);
       expect(res.errors.some((e: string) => e.includes('createSessionsResource$1'))).toBe(true);
       expect(res.errors.some((e: string) => e.includes('createOrdersResource2'))).toBe(true);
     } finally {

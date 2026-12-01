@@ -164,6 +164,11 @@ export interface PayWithTokenMotoParams extends PayWithTokenBaseParams {
 /**
  * Merchant-Initiated Recurring Pay-with-Token parameters (`interactionSource: 'CONTAUTH' | 'RECURRING'`).
  * Requires `agreement: { id }`, forbids `securityCode` and `installments`, and serializes `enable3DS: false`.
+ *
+ * @remarks
+ * Empirically verified against `test-fep.kashier.io` (`OQ-E05-4` / `OQ-4`): prefer `'CONTAUTH'`
+ * (`HTTP 200 CAPTURED`), as `'RECURRING'` is rejected by MPGS with `HTTP 400 INVALID_REQUEST`
+ * (`transaction.source must be set to MERCHANT`) and is retained solely for forward compatibility.
  */
 export interface PayWithTokenRecurringParams extends PayWithTokenBaseParams {
   readonly interactionSource: RecurringChargeInteractionSource;

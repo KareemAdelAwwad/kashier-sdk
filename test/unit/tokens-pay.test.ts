@@ -322,6 +322,39 @@ describe('Pay-with-Token (client.tokens.charge) CIT/MIT charging & wire serializ
         },
         forbidden: 'cvv_nested_bad',
       },
+      {
+        input: {
+          ...base,
+          interactionSource: 'ECOMMERCE',
+          securityCode: '123',
+          metaData: { items: [{ ccvToken: 'cvv_array_bad' }] },
+        },
+        forbidden: 'cvv_array_bad',
+      },
+      {
+        input: {
+          ...base,
+          interactionSource: 'ECOMMERCE',
+          securityCode: '123',
+          reconciliation: { merchantRedirect: 'javascript:alert(1)' },
+        },
+      },
+      {
+        input: {
+          ...base,
+          interactionSource: 'ECOMMERCE',
+          securityCode: '123',
+          reconciliation: { webhookUrl: 'https:///invalid-host' },
+        },
+      },
+      {
+        input: {
+          ...base,
+          interactionSource: 'ECOMMERCE',
+          securityCode: '123',
+          reconciliation: { webhookUrl: 'https://example.com/hook\r\nX-Test: 1' },
+        },
+      },
       { input: { ...base, interactionSource: 'MOTO', securityCode: '847' }, forbidden: '847' },
       { input: { ...base, interactionSource: 'MOTO', agreement: { id: 'AGR-1' } } },
       { input: { ...base, interactionSource: 'MOTO', installments: { planId: 'p1' } } },
@@ -680,6 +713,25 @@ describe('getTokenChargeOutcome & isMeezaNotAllowed pure fail-closed helpers', (
         endpoint: 'POST /v3/orders',
         rawBody: { error: { cause: 'MEEZA_NOT_ALLOWED' } },
       }),
+      {
+        status: 'FAILURE',
+        response: { status: 'FAILED', transactionResponseMessage: { en: 'MEEZA_NOT_ALLOWED' } },
+      },
+      {
+        status: 'FAILURE',
+        response: { status: 'DECLINED', transactionResponseMessage: 'MEEZA_NOT_ALLOWED' },
+      },
+      { status: 'FAILURE', messages: { ar: 'MEEZA_NOT_ALLOWED غير مسموح' } },
+      new KashierApiError('Declined', {
+        httpStatus: 400,
+        endpoint: 'POST /v3/orders',
+        moreInfo: [{ detail: 'MEEZA_NOT_ALLOWED' }],
+      }),
+      new KashierApiError('Declined', {
+        httpStatus: 400,
+        endpoint: 'POST /v3/orders',
+        cause: new Error('Gateway returned MEEZA_NOT_ALLOWED'),
+      }),
     ];
     for (const item of meezaInputs) {
       expect(isMeezaNotAllowed(item)).toBe(true);
@@ -690,6 +742,90 @@ describe('getTokenChargeOutcome & isMeezaNotAllowed pure fail-closed helpers', (
         requires3DS: false,
         isMeezaNotAllowed: true,
       });
+    }
+
+    // Terminal statuses and KashierApiError/top-level FAILURE never misclassify as 3DS or captured
+    expect(
+      getTokenChargeOutcome({
+        status: 'SUCCESS',
+        response: {
+          status: 'CAPTURED',
+          result: 'SUCCESS',
+          authentication: { redirectUrl: 'https://checkout.kashier.io/3ds/completed' },
+        },
+      }),
+    ).toMatchObject({
+      outcome: 'captured',
+      isCaptured: true,
+      requires3DS: false,
+      redirectUrl: undefined,
+    });
+    expect(
+      getTokenChargeOutcome({
+        status: 'FAILURE',
+        response: {
+          status: 'FAILED',
+          result: 'FAILURE',
+          authentication: { redirectUrl: 'https://checkout.kashier.io/3ds/failed' },
+        },
+      }),
+    ).toMatchObject({
+      outcome: 'declined',
+      isCaptured: false,
+      requires3DS: false,
+    });
+    expect(
+      getTokenChargeOutcome({
+        status: 'FAILURE',
+        response: { status: 'CAPTURED' },
+      }),
+    ).toMatchObject({
+      outcome: 'declined',
+      isCaptured: false,
+      requires3DS: false,
+    });
+    expect(
+      getTokenChargeOutcome(
+        new KashierApiError('Invalid request', {
+          httpStatus: 400,
+          endpoint: 'POST /v3/orders',
+          rawBody: {
+            response: {
+              status: 'CAPTURED',
+              authentication: { redirectUrl: 'https://checkout.kashier.io/3ds/err' },
+            },
+          },
+        }),
+      ),
+    ).toMatchObject({
+      outcome: 'unknown',
+      isCaptured: false,
+      requires3DS: false,
+    });
+    expect(getTokenChargeOutcome({ response: { status: 'DECLINED' } })).toMatchObject({
+      outcome: 'declined',
+      isCaptured: false,
+    });
+    // Empty response.authentication falls back to top-level authentication.redirectUrl
+    expect(
+      getTokenChargeOutcome({
+        status: 'AUTHENTICATION_INITIATED',
+        response: { authentication: {} },
+        authentication: { redirectUrl: 'https://checkout.kashier.io/3ds/fallback' },
+      } as unknown as PayWithTokenResult),
+    ).toMatchObject({
+      outcome: 'authentication_required',
+      requires3DS: true,
+      redirectUrl: 'https://checkout.kashier.io/3ds/fallback',
+    });
+
+    // Word-boundary check prevents false positives on prefixed/suffixed MEEZA_NOT_ALLOWED strings
+    for (const nonMeeza of [
+      'MEEZA_NOT_ALLOWED_V2',
+      'NOT_MEEZA_NOT_ALLOWED',
+      { messages: { en: 'ERR_MEEZA_NOT_ALLOWED_LEGACY' } },
+    ]) {
+      expect(isMeezaNotAllowed(nonMeeza)).toBe(false);
     }
 
     // Non-Meeza KashierApiError without FAILURE rawBody classifies fail-closed as unknown

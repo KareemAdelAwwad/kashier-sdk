@@ -68,20 +68,26 @@ module_layout:
   resource_directory: "src/resources/tokens/"
   sessions_extension_directory: "src/resources/sessions/"
   files:
+    - path: "src/resources/tokens/pay-types.ts"
+      responsibility: "Readonly constants (CARD_BRANDS, RECURRING_INTERACTION_SOURCES, TOKEN_CHARGE_ERROR_CODES, TOKEN_CHARGE_OUTCOMES), strict CIT/MIT PayWithTokenParams discriminated union, PayWithTokenResult, and TokenChargeAssessment."
+      imports: ["../../core/errors (type-only)", "../../types/common (type-only)"]
     - path: "src/resources/tokens/types.ts"
-      responsibility: "Readonly constants, customer fep DTOs, merchant api DTOs, strict CIT/MIT PayWithTokenParams discriminated union, PayWithTokenResult, TokenChargeAssessment, and public TokensResource interface."
-      imports: ["../../core/types (type-only)", "../../types/common (type-only)"]
+      responsibility: "Customer fep DTOs, merchant api DTOs, public TokensResource interface, and barrel re-exports of pay-types.ts."
+      imports: ["../../core/types (type-only)", "./pay-types"]
+    - path: "src/resources/tokens/pay-validation.ts"
+      responsibility: "Pre-flight KashierConfigError guards for Pay-with-Token charging (never echoing CVV/secrets): recursive ccvToken rejection, strict string order.amount, CIT/MIT invariants, mutually exclusive planId/plandId, connectedAccount, and reconciliation URL validation."
+      imports: ["../../core/errors", "../../types/common"]
     - path: "src/resources/tokens/validation.ts"
-      responsibility: "Pre-flight KashierConfigError guards (never echoing PAN/CVV/secrets): path-segment checks, customer query validation, PCI card tokenization serializer, merchant list query whitelist, and CIT/MIT runtime invariants (rejecting ccvToken, enforcing securityCode/agreement.id, mutually exclusive planId/plandId)."
-      imports: ["../../core/errors", "../../types/common", "./types"]
+      responsibility: "Pre-flight KashierConfigError guards (never echoing PAN/CVV/secrets): path-segment checks, customer query validation, PCI card tokenization serializer, merchant list query whitelist, and re-export of serializePayWithTokenRequest."
+      imports: ["../../core/errors", "./types", "./pay-validation"]
     - path: "src/resources/tokens/outcomes.ts"
       responsibility: "Pure synchronous fail-closed companion helpers isMeezaNotAllowed() and getTokenChargeOutcome()."
-      imports: ["../../core/errors", "./types"]
+      imports: ["../../core/errors", "./pay-types"]
     - path: "src/resources/tokens/customer.ts"
       responsibility: "Internal createCustomerTokenOps(http, credentials) wiring the 4 fep /v3/cards/* endpoints with Kashier-Hash tokenization auth (OQ-2)."
-      imports: ["../../core/errors", "../../core/http", "../../core/types", "./types", "./validation"]
+      imports: ["../../core/http", "../../core/types", "./types", "./validation"]
     - path: "src/resources/tokens/merchant.ts"
-      responsibility: "Internal createMerchantTokenOps(http, credentials) wiring the 3 api /v3/payment/tokenization/tokens* governance endpoints with raw secretKey auth and binary export."
+      responsibility: "Internal createMerchantTokenOps(http) wiring the 3 api /v3/payment/tokenization/tokens* governance endpoints with raw secretKey auth and binary export."
       imports: ["../../core/http", "../../core/types", "./types", "./validation"]
     - path: "src/resources/tokens/pay.ts"
       responsibility: "Internal createPayWithTokenOp(http, credentials) wiring POST fep/v3/orders with Kashier-Hash order auth, 0 default retries, and HTTP 200 business-outcome passthrough."
@@ -92,7 +98,7 @@ module_layout:
     - path: "src/resources/sessions/validation.ts"
       responsibility: "Extracted from src/resources/sessions/index.ts (479 lines) to stay well under ~500 lines; adds SessionAgreement validation and mandatory customer.reference pre-flight guard for card-saving/recurring sessions."
       imports: ["../../core/errors", "../../types/common", "./types"]
-  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/tokens/index.ts -> {customer,merchant,pay,outcomes,types}.ts -> {validation.ts, src/core/*, src/types/common.ts}"
+  acyclic_graph: "src/index.ts -> src/client.ts -> src/resources/tokens/index.ts -> {customer,merchant,pay,outcomes,types}.ts -> {validation,pay-validation,pay-types}.ts -> {src/core/*, src/types/common.ts}"
   zero_sibling_cross_imports: "Files under src/resources/tokens/ MUST NOT import from src/resources/sessions/, src/resources/orders/, src/resources/webhooks/, or src/webhooks/."
   subpath_isolation_invariant: "src/webhooks/index.ts and dist/webhooks.{mjs,cjs} (plus transitive chunks) remain 100% isolated from src/resources/tokens/, /v3/cards/*, /v3/orders, and HttpClient."
   file_size_target: "<= ~500 lines per source file"
@@ -198,7 +204,7 @@ constants:
   RECURRING_INTERACTION_SOURCES:
     type: "readonly ['CONTAUTH', 'RECURRING']"
     frozen: true
-    note: "Safe OQ-4 union for MIT recurring charges; CONTAUTH is documented in recurring.md and RECURRING in pay-with-token.md."
+    note: "Empirically settled OQ-4 union for MIT recurring charges: CONTAUTH captures (HTTP 200 CAPTURED), whereas RECURRING fails MPGS (HTTP 400 INVALID_REQUEST: transaction.source must be set to MERCHANT) and is retained solely for forward compatibility."
   TOKEN_CHARGE_ERROR_CODES:
     type: "Readonly<{ MEEZA_NOT_ALLOWED: 'MEEZA_NOT_ALLOWED' }>"
     frozen: true
@@ -394,7 +400,7 @@ tokens_resource:
           optional: ["enable3DS (false | undefined; serialized as false)", "origin", "connectedAccount", "reconciliation", "metaData", "timestamp"]
           forbidden: ["securityCode", "agreement", "installments", "ccvToken"]
         mit_recurring:
-          interactionSource: "'CONTAUTH' | 'RECURRING' (OQ-4 safe union; CONTAUTH recommended per recurring.md)"
+          interactionSource: "'CONTAUTH' | 'RECURRING' (OQ-4 settled: CONTAUTH empirically captures HTTP 200 CAPTURED; RECURRING fails MPGS HTTP 400 INVALID_REQUEST and is retained for forward compatibility)"
           required: ["cardToken", "agreement: { id: string }", "order", "customer"]
           optional: ["enable3DS (false | undefined; serialized as false)", "origin", "connectedAccount", "reconciliation", "metaData", "timestamp"]
           forbidden: ["securityCode", "installments", "ccvToken"]
@@ -410,7 +416,7 @@ tokens_resource:
           - "MIT ('MOTO'): securityCode, agreement, installments must be undefined; enable3DS must be undefined or false (serialized as false)"
           - "MIT ('CONTAUTH' | 'RECURRING'): agreement required plain object with non-empty trimmed id; securityCode and installments must be undefined; enable3DS must be undefined or false (serialized as false)"
           - "connectedAccount: when provided, accepts string MID or { merchantId: string } (serialized as { merchantId } per OpenAPI PayWithTokenRequest)"
-          - "reconciliation: when provided, validates webhookUrl (http/https URL when defined), merchantRedirect (non-empty trimmed string when defined — do not double-encode), redirect (boolean when defined)"
+          - "reconciliation: when provided, validates webhookUrl (raw http/https URL when defined), merchantRedirect (raw http/https URL when defined — do not double-encode), redirect (boolean when defined)"
           - "timestamp: optional non-empty trimmed string; defaults to new Date().toISOString() when omitted"
       body_serialization: "Auto-injects apiOperation: 'PAY', merchantId: credentials.merchantId, paymentMethod: { type: 'CARD', card: { cardToken, ...(securityCode), ...(agreement), enable3DS } }, order, customer, interactionSource, timestamp, plus defined optional blocks (installments, origin, connectedAccount, reconciliation, metaData)."
       response_handling: "Returns raw-faithful PayWithTokenResult on HTTP 200 without throwing on business declines (status: 'FAILURE', MEEZA_NOT_ALLOWED) or 3DS challenges (status: 'AUTHENTICATION_INITIATED') per AD-4/AD-5."
@@ -467,6 +473,9 @@ packaging_and_audit_gates:
       - "/\\/v3\\/orders\\b/"
     added_forbidden_identifiers:
       - "createTokensResource"
+      - "createCustomerTokenOps"
+      - "createMerchantTokenOps"
+      - "createPayWithTokenOp"
       - "createSessionsResource"
       - "createOrdersResource"
   workerd_smoke:

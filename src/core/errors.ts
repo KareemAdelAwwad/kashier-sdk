@@ -25,6 +25,8 @@ export const REDACTED_CANONICAL_KEYS: ReadonlySet<string> = new Set<string>([
 ]);
 
 const UNMASKED_PAN_DIGITS_REGEX = /^\d{13,19}$/;
+const INLINE_PCI_KEY_VALUE_PATTERN =
+  /("(?:security[_-]?code|cvv2?|cvc|pan|card[_-]?number)"\s*:\s*)(?:"[^"]*"|\d+)/gi;
 
 function isUnmaskedPan(value: string): boolean {
   if (value.includes('*')) {
@@ -32,6 +34,15 @@ function isUnmaskedPan(value: string): boolean {
   }
   const stripped = value.replace(/[ -]/g, '');
   return UNMASKED_PAN_DIGITS_REGEX.test(stripped);
+}
+
+function isUnmaskedNumericPan(value: unknown): boolean {
+  return (
+    typeof value === 'number' &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    UNMASKED_PAN_DIGITS_REGEX.test(String(value))
+  );
 }
 
 export function normalizeRedactionKey(key: string): string {
@@ -74,7 +85,9 @@ export function scrubString(value: string, secrets?: readonly string[]): string 
       result = result.split(secret).join(REDACTED);
     }
   }
-  return result.replace(KSK_KEY_PATTERN, REDACTED);
+  return result
+    .replace(KSK_KEY_PATTERN, REDACTED)
+    .replace(INLINE_PCI_KEY_VALUE_PATTERN, `$1"${REDACTED}"`);
 }
 
 /**
@@ -149,8 +162,8 @@ function redactValueInternal(
       } else if (
         insideCardObject &&
         normalizedKey === 'number' &&
-        typeof entryValue === 'string' &&
-        isUnmaskedPan(entryValue)
+        ((typeof entryValue === 'string' && isUnmaskedPan(entryValue)) ||
+          isUnmaskedNumericPan(entryValue))
       ) {
         out[key] = REDACTED;
       } else {

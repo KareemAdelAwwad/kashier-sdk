@@ -340,6 +340,8 @@ export interface TokensResource {
    * @remarks
    * HTTP `200` business declines (e.g. `MEEZA_NOT_ALLOWED`) and 3DS challenges
    * (`AUTHENTICATION_INITIATED`) are returned directly without throwing (`AD-5`).
+   * For MIT recurring charges (`OQ-4`), prefer `interactionSource: 'CONTAUTH'` (`HTTP 200 CAPTURED`);
+   * `'RECURRING'` fails MPGS validation (`HTTP 400 INVALID_REQUEST`: `transaction.source must be set to MERCHANT`).
    */
   readonly charge: (
     params: PayWithTokenParams,

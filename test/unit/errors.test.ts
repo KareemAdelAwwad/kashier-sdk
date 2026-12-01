@@ -5,6 +5,7 @@ import {
   parseRetryAfterMs,
   redactHeaders,
   redactObject,
+  scrubString,
 } from '../../src/core/errors';
 import {
   KashierApiError,
@@ -294,6 +295,14 @@ describe('KashierError hierarchy, redaction, and Retry-After parsing', () => {
           number: '123456789012', // 12 digits (not 13-19)
         },
       },
+      numericCard: {
+        card: {
+          number: 5123450000002346,
+        },
+      },
+      arrayCards: {
+        card: [{ number: '5123450000002346' }, { number: '512345******2346' }],
+      },
       invoice: {
         number: '5123450000002346',
       },
@@ -319,7 +328,24 @@ describe('KashierError hierarchy, redaction, and Retry-After parsing', () => {
       ((redacted.shortCardNumber as Record<string, unknown>).card as Record<string, unknown>)
         .number,
     ).toBe('123456789012');
+    expect(
+      ((redacted.numericCard as Record<string, unknown>).card as Record<string, unknown>).number,
+    ).toBe('[REDACTED]');
+    const arrayCards = (redacted.arrayCards as { card: Array<{ number: string }> }).card;
+    expect(arrayCards[0]?.number).toBe('[REDACTED]');
+    expect(arrayCards[1]?.number).toBe('512345******2346');
     expect((redacted.invoice as Record<string, unknown>).number).toBe('5123450000002346');
     expect(redacted.orderNumber).toBe('5123450000002346');
+
+    // Inline JSON CVV/PAN key-value pairs inside raw non-JSON/truncated strings are scrubbed
+    const scrubbedRaw = scrubString(
+      'Truncated error body: {"securityCode":"789","cvv":1234,"card_number":"5123450000002346"',
+    );
+    expect(scrubbedRaw).not.toContain('789');
+    expect(scrubbedRaw).not.toContain('1234');
+    expect(scrubbedRaw).not.toContain('5123450000002346');
+    expect(scrubbedRaw).toContain('"securityCode":"[REDACTED]"');
+    expect(scrubbedRaw).toContain('"cvv":"[REDACTED]"');
+    expect(scrubbedRaw).toContain('"card_number":"[REDACTED]"');
   });
 });

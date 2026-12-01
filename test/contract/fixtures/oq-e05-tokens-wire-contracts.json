@@ -464,8 +464,8 @@
           },
           "disableDiscount": false
         },
-        "_id": "6b0eacb924575735b795ea04",
-        "sessionUrl": "https://payments.kashier.io/session/6b0eacb924575735b795ea04?mode=test"
+        "_id": "sess_test_redacted_e05",
+        "sessionUrl": "https://payments.kashier.io/session/sess_test_redacted_e05?mode=test"
       }
     }
   ]

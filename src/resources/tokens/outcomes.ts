@@ -10,7 +10,7 @@ const MEEZA_CODE = TOKEN_CHARGE_ERROR_CODES.MEEZA_NOT_ALLOWED;
 const MEEZA_WORD_REGEX = /\bMEEZA_NOT_ALLOWED\b/;
 
 const CAPTURED_STATUSES = new Set(['CAPTURED', 'AUTHORIZED']);
-const DECLINED_STATUSES = new Set(['FAILED', 'FAILURE', 'REJECTED']);
+const DECLINED_STATUSES = new Set(['FAILED', 'FAILURE', 'REJECTED', 'DECLINED']);
 const PENDING_STATUSES = new Set(['PENDING', 'INITIATED']);
 
 function matchesMeezaExact(value: unknown): boolean {
@@ -36,6 +36,9 @@ function readErrorFieldHasMeeza(value: unknown, seen: WeakSet<object>): boolean 
     return false;
   }
   seen.add(value);
+  if (value instanceof Error) {
+    return matchesMeezaText(value.message) || readErrorFieldHasMeeza(value.cause, seen);
+  }
   if (!isPlainRecord(value)) {
     return false;
   }
@@ -47,6 +50,23 @@ function readErrorFieldHasMeeza(value: unknown, seen: WeakSet<object>): boolean 
     readLocalizedMessagesHasMeeza(value.messages)
   ) {
     return true;
+  }
+  return false;
+}
+
+function inspectMoreInfoHasMeeza(value: unknown, seen: WeakSet<object>): boolean {
+  if (matchesMeezaText(value)) {
+    return true;
+  }
+  if (typeof value !== 'object' || value === null || seen.has(value)) {
+    return false;
+  }
+  seen.add(value);
+  if (Array.isArray(value)) {
+    return value.some((item) => inspectMoreInfoHasMeeza(item, seen));
+  }
+  if (isPlainRecord(value)) {
+    return Object.values(value).some((entry) => inspectMoreInfoHasMeeza(entry, seen));
   }
   return false;
 }
@@ -71,7 +91,8 @@ function inspectMeezaInternal(value: unknown, seen: WeakSet<object>): boolean {
       matchesMeezaExact(value.code) ||
       matchesMeezaText(value.message) ||
       readErrorFieldHasMeeza(value.cause, seen) ||
-      readLocalizedMessagesHasMeeza(value.messages)
+      readLocalizedMessagesHasMeeza(value.messages) ||
+      (value.moreInfo !== undefined && inspectMoreInfoHasMeeza(value.moreInfo, seen))
     ) {
       return true;
     }
@@ -93,10 +114,13 @@ function inspectMeezaInternal(value: unknown, seen: WeakSet<object>): boolean {
     matchesMeezaExact(record.status) ||
     matchesMeezaExact(record.transactionResponseCode) ||
     matchesMeezaText(record.message) ||
+    matchesMeezaText(record.transactionResponseMessage) ||
     readErrorFieldHasMeeza(record.cause, seen) ||
     readErrorFieldHasMeeza(record.error, seen) ||
     readLocalizedMessagesHasMeeza(record.messages) ||
-    readLocalizedMessagesHasMeeza(record.transactionResponseMessage)
+    readLocalizedMessagesHasMeeza(record.transactionResponseMessage) ||
+    (record.moreInfo !== undefined && inspectMoreInfoHasMeeza(record.moreInfo, seen)) ||
+    (record.more_info !== undefined && inspectMoreInfoHasMeeza(record.more_info, seen))
   ) {
     return true;
   }
@@ -186,14 +210,16 @@ function extractOutcomeFields(input: unknown): {
     (fallback !== undefined ? readNonEmptyString(fallback.transactionResponseCode) : undefined) ??
     errorCode;
 
-  let redirectUrl: string | undefined;
-  if (responseRecord !== undefined && isPlainRecord(responseRecord.authentication)) {
-    redirectUrl = readNonEmptyString(responseRecord.authentication.redirectUrl);
-  } else if (target !== undefined && isPlainRecord(target.authentication)) {
-    redirectUrl = readNonEmptyString(target.authentication.redirectUrl);
-  } else if (fallback !== undefined && isPlainRecord(fallback.authentication)) {
-    redirectUrl = readNonEmptyString(fallback.authentication.redirectUrl);
-  }
+  const redirectUrl =
+    (responseRecord !== undefined && isPlainRecord(responseRecord.authentication)
+      ? readNonEmptyString(responseRecord.authentication.redirectUrl)
+      : undefined) ??
+    (target !== undefined && isPlainRecord(target.authentication)
+      ? readNonEmptyString(target.authentication.redirectUrl)
+      : undefined) ??
+    (fallback !== undefined && isPlainRecord(fallback.authentication)
+      ? readNonEmptyString(fallback.authentication.redirectUrl)
+      : undefined);
 
   return {
     responseRecord,
@@ -235,12 +261,33 @@ export function getTokenChargeOutcome(
       };
     }
 
-    // 2. 3DS authentication required
+    const effectiveStatus = fields.responseStatus ?? fields.topStatus;
+    const effectiveResult =
+      fields.responseRecord !== undefined ? fields.responseResult : fields.topResult;
+    const isApiError = input instanceof KashierApiError;
+    const hasTopFailure =
+      (fields.topStatus !== undefined && DECLINED_STATUSES.has(fields.topStatus)) ||
+      fields.topResult === 'FAILURE';
+    const isTerminalDecline =
+      (fields.responseStatus !== undefined && DECLINED_STATUSES.has(fields.responseStatus)) ||
+      fields.responseResult === 'FAILURE' ||
+      hasTopFailure;
+    const isTerminalCapture =
+      !isApiError &&
+      !isTerminalDecline &&
+      effectiveStatus !== undefined &&
+      CAPTURED_STATUSES.has(effectiveStatus) &&
+      (effectiveResult === 'SUCCESS' || effectiveResult === undefined);
+
+    // 2. 3DS authentication required (never overrides terminal failure, API error, or capture)
     if (
-      fields.responseStatus === 'AUTHENTICATION_INITIATED' ||
-      fields.topStatus === 'AUTHENTICATION_INITIATED' ||
-      fields.txCode?.toUpperCase() === 'AUTHENTICATION_IN_PROGRESS' ||
-      fields.redirectUrl !== undefined
+      !isApiError &&
+      !isTerminalDecline &&
+      !isTerminalCapture &&
+      (fields.responseStatus === 'AUTHENTICATION_INITIATED' ||
+        fields.topStatus === 'AUTHENTICATION_INITIATED' ||
+        fields.txCode?.toUpperCase() === 'AUTHENTICATION_IN_PROGRESS' ||
+        fields.redirectUrl !== undefined)
     ) {
       return {
         outcome: 'authentication_required',
@@ -254,15 +301,8 @@ export function getTokenChargeOutcome(
       };
     }
 
-    // 3. Captured / Authorized
-    const effectiveStatus = fields.responseStatus ?? fields.topStatus;
-    const effectiveResult =
-      fields.responseRecord !== undefined ? fields.responseResult : fields.topResult;
-    if (
-      effectiveStatus !== undefined &&
-      CAPTURED_STATUSES.has(effectiveStatus) &&
-      (effectiveResult === 'SUCCESS' || effectiveResult === undefined)
-    ) {
+    // 3. Captured / Authorized (never overrides KashierApiError or top-level FAILURE)
+    if (isTerminalCapture) {
       return {
         outcome: 'captured',
         isCaptured: true,
@@ -279,12 +319,7 @@ export function getTokenChargeOutcome(
     }
 
     // 4. Declined / Failed
-    if (
-      (fields.responseStatus !== undefined && DECLINED_STATUSES.has(fields.responseStatus)) ||
-      fields.responseResult === 'FAILURE' ||
-      (fields.topStatus !== undefined && DECLINED_STATUSES.has(fields.topStatus)) ||
-      fields.topResult === 'FAILURE'
-    ) {
+    if (isTerminalDecline) {
       return {
         outcome: 'declined',
         isCaptured: false,

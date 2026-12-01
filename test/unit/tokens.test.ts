@@ -566,6 +566,27 @@ describe('client.tokens merchant api operations (/v3/payment/tokenization/tokens
     expect(res204.contentDisposition).toBeUndefined();
 
     await expect(client.tokens.export()).rejects.toBeInstanceOf(KashierAuthError);
+
+    // Transient 503 with UTF-8 error bytes retries safely on GET binary export and recovers on 200
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const { fetch: retryFetch, calls: retryCalls } = createMockFetch((_req, index) =>
+      index === 0
+        ? new Response(new TextEncoder().encode('Temporary export outage'), { status: 503 })
+        : new Response(new Uint8Array([0x50, 0x4b, 0x03, 0x04]), {
+            status: 200,
+            headers: { 'content-type': 'application/octet-stream' },
+          }),
+    );
+    const retryClient = new Kashier({
+      merchantId: 'MID-EXP-RETRY',
+      secretKey: 'ksk_test_exp_retry',
+      paymentApiKey: 'pay_key_exp_retry',
+      mode: 'test',
+      fetch: retryFetch,
+    });
+    const recovered = await retryClient.tokens.export();
+    expect(retryCalls).toHaveLength(2);
+    expect(Array.from(recovered.data)).toEqual([0x50, 0x4b, 0x03, 0x04]);
   });
 
   it('delete routes to api with raw secretKey, URL-encodes token, enforces 0 retries on 503/429, and emits zero Idempotency-Key', async () => {

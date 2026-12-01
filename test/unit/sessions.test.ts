@@ -560,14 +560,27 @@ describe('client.sessions.create', () => {
     });
     expect('ignoredOptional' in customAgreementBody).toBe(false);
 
-    // Numeric maximumAmountPerPayment and retrieveSavedCard: false without customer.reference still works
+    // Numeric maximumAmountPerPayment serializes as a number on the wire
+    await client.sessions.create({
+      ...VALID_BASE_PARAMS,
+      customer: { reference: 'CUST-NUM-1' },
+      agreement: {
+        type: 'RECURRING',
+        maximumAmountPerPayment: 500,
+      },
+    });
+    expect(
+      (calls[2]?.jsonBody?.agreement as Record<string, unknown>)?.maximumAmountPerPayment,
+    ).toBe(500);
+
+    // retrieveSavedCard: false without customer.reference still works for one-time sessions
     await client.sessions.create({
       ...VALID_BASE_PARAMS,
       customer: { email: 'onetime@example.com' },
       retrieveSavedCard: false,
       interactionSource: 'ECOMMERCE',
     });
-    expect(calls).toHaveLength(3);
+    expect(calls).toHaveLength(4);
   });
 
   it('rejects card-saving or recurring sessions missing customer.reference and invalid agreement/consent fields pre-flight', async () => {

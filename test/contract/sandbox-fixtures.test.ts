@@ -22,22 +22,36 @@ const FIXTURES_DIR = resolve(process.cwd(), 'test/contract/fixtures');
 const VALID_STATUSES = new Set(['verified', 'account_gated', 'unsupported']);
 const VALID_HOSTS = new Set(['api', 'fep']);
 
-function assertNoUnredactedSensitiveKeys(value: unknown, path = '$'): void {
+const UNMASKED_PAN_REGEX = /^\d{13,19}$/;
+
+function assertNoUnredactedSensitiveKeys(value: unknown, path = '$', insideCard = false): void {
   if (value === null || typeof value !== 'object') {
     return;
   }
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i++) {
-      assertNoUnredactedSensitiveKeys(value[i], `${path}[${i}]`);
+      assertNoUnredactedSensitiveKeys(value[i], `${path}[${i}]`, insideCard);
     }
     return;
   }
   for (const [key, entry] of Object.entries(value)) {
+    const normalized = normalizeRedactionKey(key);
     const nextPath = `${path}.${key}`;
-    if (PROBE_REDACTED_KEYS.has(normalizeRedactionKey(key))) {
+    if (PROBE_REDACTED_KEYS.has(normalized)) {
       expect(entry, `Expected sensitive key at ${nextPath} to be redacted`).toBe(REDACTED_VALUE);
+    } else if (
+      insideCard &&
+      normalized === 'number' &&
+      ((typeof entry === 'string' &&
+        !entry.includes('*') &&
+        UNMASKED_PAN_REGEX.test(entry.replace(/[ -]/g, ''))) ||
+        (typeof entry === 'number' &&
+          Number.isSafeInteger(entry) &&
+          UNMASKED_PAN_REGEX.test(String(entry))))
+    ) {
+      expect.unreachable(`Found unmasked PAN under card.number at ${nextPath}`);
     } else {
-      assertNoUnredactedSensitiveKeys(entry, nextPath);
+      assertNoUnredactedSensitiveKeys(entry, nextPath, normalized === 'card');
     }
   }
 }

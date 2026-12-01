@@ -6,7 +6,11 @@ export interface SandboxEnv {
   readonly secretKey: string | undefined;
   readonly paymentApiKey: string | undefined;
   readonly transferApiKey: string | undefined;
+  readonly cardToken: string | undefined;
+  readonly agreementId: string | undefined;
+  readonly customerReference: string | undefined;
   readonly hasSandboxCredentials: boolean;
+  readonly hasVaultedTokenCredentials: boolean;
 }
 
 /**
@@ -29,12 +33,24 @@ export function loadSandboxEnv(cwd: string = process.cwd()): SandboxEnv {
   const secretKey = readEnv('KASHIER_TEST_SECRET_KEY');
   const paymentApiKey = readEnv('KASHIER_TEST_PAYMENT_API_KEY');
   const transferApiKey = readEnv('KASHIER_TEST_TRANSFER_API_KEY');
+  const cardToken = readEnv('KASHIER_TEST_CARD_TOKEN');
+  const agreementId = readEnv('KASHIER_TEST_AGREEMENT_ID');
+  const customerReference = readEnv('KASHIER_TEST_CUSTOMER_REFERENCE');
+
+  const hasSandboxCredentials = Boolean(merchantId && secretKey && paymentApiKey);
+  const hasVaultedTokenCredentials = Boolean(
+    hasSandboxCredentials && cardToken && agreementId && customerReference,
+  );
 
   return {
     merchantId,
     secretKey,
     paymentApiKey,
     transferApiKey,
-    hasSandboxCredentials: Boolean(merchantId && secretKey && paymentApiKey),
+    cardToken,
+    agreementId,
+    customerReference,
+    hasSandboxCredentials,
+    hasVaultedTokenCredentials,
   };
 }

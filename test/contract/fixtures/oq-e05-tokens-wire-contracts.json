@@ -1,0 +1,472 @@
+{
+  "id": "OQ-E05",
+  "title": "Tokens, Saved Cards, Pay-with-Token (OQ-4), and Recurring Sessions live wire verification",
+  "question": "What exact wire contracts do merchant /v3/payment/tokenization/tokens*, customer fep /v3/cards/*, Pay-with-Token POST fep/v3/orders (CIT, MIT CONTAUTH vs RECURRING, MIT MOTO, installments), and recurring POST api/v3/payment/sessions return on test-api.kashier.io and test-fep.kashier.io?",
+  "mode": "test",
+  "generatedAt": "2026-12-01T11:21:55.000Z",
+  "hosts": ["api", "fep"],
+  "status": "verified",
+  "observationStatuses": {
+    "OQ-E05-1": "unsupported",
+    "OQ-E05-2": "unsupported",
+    "OQ-E05-3": "verified",
+    "OQ-E05-4": "verified",
+    "OQ-E05-5": "verified"
+  },
+  "observedShape": "OQ-E05-1 & OQ-E05-2: GET/DELETE api/v3/payment/tokenization/tokens* and GET .../export currently return HTTP 404 HTML on test-api.kashier.io (gateway rewrites /v3/payment/tokenization/tokens to /v3/merchants/{MID}/tokens -> Express 404; export returns Kashier 404 HTML page). OQ-E05-3: POST fep/v3/cards/tokens is active on standard sandbox accounts with Kashier-Hash alone, returning HTTP 200 { status: 'SUCCESS', response: { paymentMethod: { type: 'CARD', card: { number, expiry, nameOnCard, agreement: { type: 'perm', id }, cardDataToken, cardToken } } } }; GET fep/v3/cards/tokens/{token} returns HTTP 200 card details with { merchantId, customerReference } query and Kashier-Hash alone; DELETE fep/v3/cards/tokens/{token} returns HTTP 200 idempotently. OQ-E05-4 & OQ-4: POST fep/v3/orders accepts Kashier-Hash alone (no Authorization) with wire key paymentMethod.card.cardToken; CIT ECOMMERCE returns HTTP 200 AUTHENTICATION_INITIATED (3DS redirectUrl); MIT CONTAUTH captures with HTTP 200 CAPTURED (result: 'SUCCESS', transactionResponseCode: '00'); MIT RECURRING fails with HTTP 400 INVALID_REQUEST ('Value INTERNET is invalid. Field transaction.source must be set to MERCHANT...'); MIT MOTO captures with HTTP 200 CAPTURED; both installments.planId and installments.plandId reach plan validation (HTTP 400 Invalid plan); synthetic cardToken fails with HTTP 400 Invalid Card Details. OQ-E05-5: POST api/v3/payment/sessions accepts HTTP 200 with saveCard: 'forced', interactionSource: 'RECURRING', customer.reference, and all extended SessionAgreement schedule fields echoed verbatim in paymentParams.agreement.",
+  "resolutionStrategy": "OQ-E05-1/OQ-E05-2 merchant governance routes currently return HTTP 404 HTML (undeployed on test-api.kashier.io); SDK preserves OpenAPI raw-faithful DTOs and binary Uint8Array export handling (AD-31), and tokens.sandbox.test.ts accepts both live 200 and current 404 HTML. OQ-E05-3, OQ-E05-4/OQ-4, and OQ-E05-5 are empirically verified: CONTAUTH is confirmed as the working MIT recurring interactionSource while RECURRING remains in the union for forward compatibility.",
+  "cases": [
+    {
+      "id": "oq-e05-1-list-merchant-tokens-404",
+      "description": "GET api/v3/payment/tokenization/tokens currently returns Express HTTP 404 HTML on test-api.kashier.io (rewritten to /v3/merchants/{MID}/tokens)",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/tokenization/tokens",
+      "auth": "secretKey",
+      "requestQuery": {
+        "page": 1,
+        "limit": 10,
+        "sortType": -1
+      },
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Not Found",
+      "responseHeaders": {
+        "content-type": "text/html; charset=utf-8"
+      },
+      "responseBody": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot GET /v3/merchants/MID-TEST-REDACTED/tokens</pre>\n</body>\n</html>\n"
+    },
+    {
+      "id": "oq-e05-1-delete-merchant-token-404",
+      "description": "DELETE api/v3/payment/tokenization/tokens/{token} currently returns Express HTTP 404 HTML on test-api.kashier.io after 1 attempt (0 retries)",
+      "method": "DELETE",
+      "host": "api",
+      "path": "/v3/payment/tokenization/tokens/probe-nonexistent-e05-token-0000",
+      "auth": "secretKey",
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Not Found",
+      "responseHeaders": {
+        "content-type": "text/html; charset=utf-8"
+      },
+      "responseBody": "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>Error</title>\n</head>\n<body>\n<pre>Cannot DELETE /v3/merchants/MID-TEST-REDACTED/tokens/probe-nonexistent-e05-token-0000</pre>\n</body>\n</html>\n"
+    },
+    {
+      "id": "oq-e05-2-export-merchant-tokens-404",
+      "description": "GET api/v3/payment/tokenization/tokens/export currently returns Kashier HTTP 404 HTML on test-api.kashier.io",
+      "method": "GET",
+      "host": "api",
+      "path": "/v3/payment/tokenization/tokens/export",
+      "auth": "secretKey",
+      "httpStatus": 404,
+      "outcome": "api_error",
+      "errorClass": "KashierNotFoundError",
+      "errorMessage": "Not Found",
+      "responseHeaders": {
+        "content-type": "text/html; charset=utf-8"
+      },
+      "responseBody": "<div>The specified URL cannot be found. If you believe something went wrong, Please contact support at security@kashier.io</div>"
+    },
+    {
+      "id": "oq-e05-3-create-card-token",
+      "description": "POST fep/v3/cards/tokens active on sandbox with Kashier-Hash only, returning masked card, cardToken, cardDataToken, and agreement.id",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/cards/tokens",
+      "auth": "kashierHash",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "status": "SUCCESS",
+        "messages": {
+          "en": "Card is tokenized successfully",
+          "ar": "Card is tokenized successfully"
+        },
+        "response": {
+          "paymentMethod": {
+            "type": "CARD",
+            "card": {
+              "number": "4111********1111",
+              "expiry": {
+                "month": "12",
+                "year": "29"
+              },
+              "nameOnCard": "SDK Sandbox Test",
+              "agreement": {
+                "type": "perm",
+                "id": "agr_test_redacted"
+              },
+              "cardDataToken": "card_data_tok_test_redacted",
+              "cardToken": "tok_test_redacted"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "oq-e05-3-get-card-token",
+      "description": "GET fep/v3/cards/tokens/{token} with Kashier-Hash only and { merchantId, customerReference } query",
+      "method": "GET",
+      "host": "fep",
+      "path": "/v3/cards/tokens/tok_test_redacted",
+      "auth": "kashierHash",
+      "requestQuery": {
+        "merchantId": "MID-TEST-REDACTED",
+        "customerReference": "cust_test_redacted"
+      },
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "status": "SUCCESS",
+        "messages": {
+          "en": "Card tokens is retrieved successfully",
+          "ar": "Card tokens is retrieved successfully"
+        },
+        "response": {
+          "paymentMethod": {
+            "type": "CARD",
+            "card": {
+              "expiry": {
+                "month": "12",
+                "year": "29"
+              },
+              "number": "4111********1111",
+              "nameOnCard": "SDK Sandbox Test",
+              "cardToken": "tok_test_redacted",
+              "type": "perm"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "oq-e05-4-charge-cit-ecommerce-3ds",
+      "description": "POST fep/v3/orders CIT ECOMMERCE with securityCode and Kashier-Hash only returning HTTP 200 AUTHENTICATION_INITIATED",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "kashierHash",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "response": {
+          "apiOperation": "PAY",
+          "operation": "3dsecure_verify",
+          "currency": "EGP",
+          "result": "SUCCESS",
+          "status": "AUTHENTICATION_INITIATED",
+          "authenticationStatus": "AUTHENTICATION_AVAILABLE",
+          "totalAuthorizedAmount": 0,
+          "totalCapturedAmount": 0,
+          "totalRefundedAmount": 0,
+          "authentication": {
+            "channel": "PAYER_BROWSER",
+            "purpose": "PAYMENT_TRANSACTION",
+            "redirectHtml": "<script id=\"initiate-authentication-script\"></script>",
+            "version": "3DS2",
+            "redirectUrl": "https://checkout.kashier.io/3dsRedirect/order_test_redacted?mode=test"
+          },
+          "paymentMethod": {
+            "type": "card",
+            "card": {
+              "cardBrand": "Visa",
+              "number": "411111******1111",
+              "nameOnCard": "SDK Sandbox Test",
+              "expiry": {
+                "month": "12",
+                "year": "29"
+              },
+              "cardToken": "tok_test_redacted"
+            }
+          },
+          "customer": {
+            "reference": "cust_test_redacted"
+          },
+          "merchantId": "MID-TEST-REDACTED",
+          "amount": 10,
+          "orderId": "order_test_redacted",
+          "merchantOrderId": "SDK-E05-CIT-1000",
+          "orderReference": "TEST-ORD-193562903",
+          "interactionSource": "ECOMMERCE",
+          "transactionId": "TX-43614842138",
+          "transactionResponseCode": "AUTHENTICATION_IN_PROGRESS",
+          "transactionResponseMessage": {
+            "en": "Authentication in progress",
+            "ar": "المصادقة قيد التقدم"
+          }
+        },
+        "messages": {
+          "en": "Authentication in progress",
+          "ar": "المصادقة قيد التقدم"
+        },
+        "status": "SUCCESS",
+        "showCaptcha": false
+      }
+    },
+    {
+      "id": "oq-e05-4-charge-mit-contauth-captured",
+      "description": "POST fep/v3/orders MIT CONTAUTH (OQ-4 verified winner) with agreement.id and Kashier-Hash only returning HTTP 200 CAPTURED",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "kashierHash",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "response": {
+          "apiOperation": "PAY",
+          "operation": "pay",
+          "currency": "EGP",
+          "result": "SUCCESS",
+          "status": "CAPTURED",
+          "authorizationNumber": "160845",
+          "authenticationStatus": "AUTHENTICATION_NOT_IN_EFFECT",
+          "amount": 10,
+          "totalAuthorizedAmount": 10,
+          "totalCapturedAmount": 10,
+          "totalRefundedAmount": 0,
+          "authentication": {},
+          "paymentMethod": {
+            "type": "CARD",
+            "card": {
+              "cardBrand": "Visa",
+              "agreement": {
+                "id": "agr_test_redacted",
+                "type": "PERM",
+                "amountVariability": "VARIABLE"
+              },
+              "number": "411111******1111",
+              "nameOnCard": "SDK Sandbox Test",
+              "expiry": {
+                "month": "12",
+                "year": "29"
+              },
+              "cardToken": "tok_test_redacted"
+            }
+          },
+          "customer": {
+            "reference": "cust_test_redacted"
+          },
+          "merchantId": "MID-TEST-REDACTED",
+          "orderId": "order_test_redacted",
+          "merchantOrderId": "SDK-E05-CONTAUTH-1000",
+          "orderReference": "TEST-ORD-193562906",
+          "transactionId": "TX-43614842139",
+          "transactionResponseCode": "00",
+          "transactionResponseMessage": {
+            "en": "Approved",
+            "ar": "تمت الموافقة"
+          }
+        },
+        "messages": {
+          "en": "Approved",
+          "ar": "تمت الموافقة"
+        },
+        "status": "SUCCESS",
+        "showCaptcha": false
+      }
+    },
+    {
+      "id": "oq-e05-4-charge-mit-recurring-rejected",
+      "description": "POST fep/v3/orders MIT RECURRING (OQ-4 contrast) fails with HTTP 400 INVALID_REQUEST because Kashier maps RECURRING to INTERNET instead of MERCHANT",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "kashierHash",
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "Value 'INTERNET' is invalid. Field transaction.source must be set to MERCHANT for a subsequent payment in a series of payments (i.e. payments with the same agreement.id).",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "response": {
+          "apiOperation": "PAY",
+          "operation": "pay",
+          "currency": "EGP",
+          "result": "FAILURE",
+          "status": "FAILURE",
+          "merchantId": "MID-TEST-REDACTED",
+          "amount": 10,
+          "orderId": "order_test_redacted",
+          "merchantOrderId": "SDK-E05-RECURRING-1000",
+          "transactionId": "TX-43614842140",
+          "transactionResponseCode": "INVALID_REQUEST",
+          "transactionResponseMessage": {
+            "en": "Value 'INTERNET' is invalid. Field transaction.source must be set to MERCHANT for a subsequent payment in a series of payments (i.e. payments with the same agreement.id).",
+            "ar": "Value 'INTERNET' is invalid. Field transaction.source must be set to MERCHANT for a subsequent payment in a series of payments (i.e. payments with the same agreement.id)."
+          }
+        },
+        "messages": {
+          "en": "Value 'INTERNET' is invalid. Field transaction.source must be set to MERCHANT for a subsequent payment in a series of payments (i.e. payments with the same agreement.id).",
+          "ar": "Value 'INTERNET' is invalid. Field transaction.source must be set to MERCHANT for a subsequent payment in a series of payments (i.e. payments with the same agreement.id)."
+        },
+        "status": "FAILURE",
+        "showCaptcha": false
+      }
+    },
+    {
+      "id": "oq-e05-4-charge-mit-moto-captured",
+      "description": "POST fep/v3/orders MIT MOTO with Kashier-Hash only returning HTTP 200 CAPTURED",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "kashierHash",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "response": {
+          "apiOperation": "PAY",
+          "operation": "pay",
+          "currency": "EGP",
+          "result": "SUCCESS",
+          "status": "CAPTURED",
+          "authorizationNumber": "158775",
+          "authenticationStatus": "AUTHENTICATION_NOT_IN_EFFECT",
+          "amount": 10,
+          "totalAuthorizedAmount": 10,
+          "totalCapturedAmount": 10,
+          "totalRefundedAmount": 0,
+          "merchantId": "MID-TEST-REDACTED",
+          "orderId": "order_test_redacted",
+          "merchantOrderId": "SDK-E05-MOTO-1000",
+          "transactionId": "TX-43614842141",
+          "transactionResponseCode": "00",
+          "transactionResponseMessage": {
+            "en": "Approved",
+            "ar": "تمت الموافقة"
+          }
+        },
+        "messages": {
+          "en": "Approved",
+          "ar": "تمت الموافقة"
+        },
+        "status": "SUCCESS",
+        "showCaptcha": false
+      }
+    },
+    {
+      "id": "oq-e05-4-charge-invalid-plan",
+      "description": "POST fep/v3/orders CIT ECOMMERCE with installments.planId or installments.plandId reaches plan validation and returns HTTP 400 Invalid plan",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "kashierHash",
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "The plan in invalid.",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Invalid plan"
+        },
+        "messages": {
+          "en": "The plan in invalid.",
+          "ar": "The plan in invalid."
+        },
+        "status": "FAILURE",
+        "showCaptcha": false
+      }
+    },
+    {
+      "id": "oq-e05-4-charge-invalid-card-details",
+      "description": "POST fep/v3/orders with nonexistent cardToken returns HTTP 400 Invalid Card Details",
+      "method": "POST",
+      "host": "fep",
+      "path": "/v3/orders",
+      "auth": "kashierHash",
+      "httpStatus": 400,
+      "outcome": "api_error",
+      "errorClass": "KashierValidationError",
+      "errorMessage": "card details is invalid",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "error": {
+          "cause": "Invalid Card Details"
+        },
+        "messages": {
+          "en": "card details is invalid",
+          "ar": "معلومات الكارت غير صحيحة"
+        },
+        "status": "FAILURE"
+      }
+    },
+    {
+      "id": "oq-e05-5-recurring-session-extended-agreement",
+      "description": "POST api/v3/payment/sessions accepts saveCard: forced, interactionSource: RECURRING, and all extended SessionAgreement schedule fields",
+      "method": "POST",
+      "host": "api",
+      "path": "/v3/payment/sessions",
+      "auth": "secretAndApiKey",
+      "httpStatus": 200,
+      "outcome": "ok",
+      "responseHeaders": {
+        "content-type": "application/json; charset=utf-8"
+      },
+      "responseBody": {
+        "merchantId": "MID-TEST-REDACTED",
+        "status": "CREATED",
+        "apiKey": "[REDACTED]",
+        "expireAt": "2026-12-01T11:47:22.586Z",
+        "failureAttempts": 0,
+        "capturedAmount": 0,
+        "refundedAmount": 0,
+        "paymentParams": {
+          "amount": 10,
+          "originalAmount": 10,
+          "currency": "EGP",
+          "order": "SDK-E05-SESS-1000",
+          "merchantRedirect": "https://example.com/callback",
+          "immediateRedirect": false,
+          "display": "en",
+          "hash": "[REDACTED]",
+          "storeName": "[REDACTED]",
+          "store": "[REDACTED]",
+          "type": "one-time",
+          "allowedMethods": "",
+          "customer": {
+            "email": "sandbox-test@example.com",
+            "reference": "cust_test_redacted"
+          },
+          "saveCard": "forced",
+          "interactionSource": "RECURRING",
+          "agreement": {
+            "type": "RECURRING",
+            "amountVariability": "VARIABLE",
+            "paymentFrequency": "MONTHLY",
+            "expiryDate": "2027-12-01T11:17:22.586Z",
+            "minimumDaysBetweenPayments": 30,
+            "maximumAmountPerPayment": 500,
+            "numberOfPayments": 12
+          },
+          "disableDiscount": false
+        },
+        "_id": "6b0eacb924575735b795ea04",
+        "sessionUrl": "https://payments.kashier.io/session/6b0eacb924575735b795ea04?mode=test"
+      }
+    }
+  ]
+}

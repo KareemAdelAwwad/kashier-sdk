@@ -18,6 +18,7 @@ dependencies:
     - "../../../../../test/contract/fixtures/oq-2-cards-auth.json"
     - "../../../../../test/contract/fixtures/oq-3-session-fields.json"
     - "../../../../../test/contract/fixtures/oq-4-pay-with-token.json"
+    - "../../../../../test/contract/fixtures/oq-e05-tokens-wire-contracts.json"
   reused_internal_helpers:
     - source: "src/core/crypto.ts"
       symbols: ["createOrderHash", "createTokenizationHash", "create3dsResumeHash"]
@@ -646,8 +647,8 @@ sandbox_integration:
     - "Assert zero secret, Kashier-Hash, CVV, or raw PAN leakage in errors"
     - "Any recorded fixtures under test/contract/fixtures/ mask MIDs to MID-TEST-REDACTED, mask card numbers, redact secrets/CVVs/PANs/hashes/UUIDs/PII, and pass test/contract/sandbox-fixtures.test.ts"
   open_observations:
-    - "OQ-E05-1 [UNPROBED]: GET/DELETE api/v3/payment/tokenization/tokens* live list envelope, sortType, agreementExpiry, and nonexistent delete shape."
-    - "OQ-E05-2 [UNPROBED]: GET api/v3/payment/tokenization/tokens/export live Content-Type, Content-Disposition, and binary vs. text/JSON format."
-    - "OQ-E05-3 [UNPROBED]: GET/POST fep/v3/cards/tokens* live customerReference query behavior and sandbox PCI gating on standalone createToken."
-    - "OQ-E05-4 [UNPROBED / OQ-4]: POST fep/v3/orders with vaulted KASHIER_TEST_CARD_TOKEN confirming kashierHash-only auth, cardToken wire key, CONTAUTH vs. RECURRING, planId vs. plandId, connectedAccount shape, and MEEZA_NOT_ALLOWED placement."
-    - "OQ-E05-5 [UNPROBED]: POST api/v3/payment/sessions live acceptance of extended recurring SessionAgreement schedule fields."
+    - "OQ-E05-1 [SETTLED -> UNDEPLOYED ON SANDBOX]: GET/DELETE api/v3/payment/tokenization/tokens* currently return Express HTTP 404 HTML ('Cannot GET/DELETE /v3/merchants/{MID}/tokens...') on test-api.kashier.io, normalized to KashierNotFoundError (DELETE 1 attempt, 0 retries). Recorded in docs/decisions/adr-tokens-live-wire-contracts.md & oq-e05-tokens-wire-contracts.json."
+    - "OQ-E05-2 [SETTLED -> UNDEPLOYED ON SANDBOX]: GET api/v3/payment/tokenization/tokens/export currently returns Kashier HTTP 404 HTML on test-api.kashier.io; binary responseType decodes UTF-8 error bytes cleanly into KashierNotFoundError. Recorded in docs/decisions/adr-tokens-live-wire-contracts.md."
+    - "OQ-E05-3 [VERIFIED]: POST fep/v3/cards/tokens is active on sandbox with Kashier-Hash alone (HTTP 200 masked card + cardToken + cardDataToken + agreement.id); GET fep/v3/cards/tokens/{token} returns HTTP 200 card details with { merchantId, customerReference } query; DELETE fep/v3/cards/tokens/{token} returns HTTP 200 idempotently (1 attempt, 0 retries)."
+    - "OQ-E05-4 [VERIFIED / OQ-4 SETTLED]: POST fep/v3/orders accepts Kashier-Hash alone with wire key paymentMethod.card.cardToken; CIT ECOMMERCE returns HTTP 200 AUTHENTICATION_INITIATED (3DS redirectUrl); MIT CONTAUTH captures with HTTP 200 CAPTURED; MIT RECURRING fails HTTP 400 INVALID_REQUEST (MPGS requires transaction.source = MERCHANT); MIT MOTO captures HTTP 200 CAPTURED; both installments.planId and plandId reach plan validation (HTTP 400 Invalid plan)."
+    - "OQ-E05-5 [VERIFIED]: POST api/v3/payment/sessions accepts HTTP 200 with saveCard: 'forced', interactionSource: 'RECURRING', customer.reference, and all extended SessionAgreement schedule fields echoed verbatim in paymentParams.agreement."

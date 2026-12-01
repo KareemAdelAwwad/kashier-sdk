@@ -22,7 +22,8 @@ interface FixtureCase {
   outcome: 'ok' | 'api_error';
   errorClass?: string | undefined;
   errorMessage?: string | undefined;
-  responseBody: Record<string, unknown>;
+  responseHeaders?: Record<string, string> | undefined;
+  responseBody: Record<string, unknown> | string;
 }
 
 interface FixtureDocument {
@@ -433,6 +434,197 @@ describe('Tokens offline contract fidelity (OQ-2 fixtures & E04 webhook handoff)
         enable3DS: false,
         agreement: { id: 'AGR-RECURRING-99' },
       },
+    });
+  });
+
+  describe('OQ-E05 recorded live wire contracts offline replay (oq-e05-tokens-wire-contracts.json)', () => {
+    const oqE05 = loadFixture('oq-e05-tokens-wire-contracts.json');
+
+    function createReplayClient(fixtureCase: FixtureCase): Kashier {
+      const mockFetch = (async (_input: RequestInfo | URL) => {
+        const bodyText =
+          typeof fixtureCase.responseBody === 'string'
+            ? fixtureCase.responseBody
+            : JSON.stringify(fixtureCase.responseBody);
+        return new Response(bodyText, {
+          status: fixtureCase.httpStatus,
+          headers: fixtureCase.responseHeaders ?? {
+            'content-type': 'application/json; charset=utf-8',
+          },
+        });
+      }) as typeof globalThis.fetch;
+
+      return new Kashier({
+        merchantId: 'MID-TEST-REDACTED',
+        secretKey: 'ksk_test_oqe05_replay_secret',
+        paymentApiKey: 'oqe05-replay-payment-api-key',
+        mode: 'test',
+        fetch: mockFetch,
+      });
+    }
+
+    it('replays OQ-E05-1 and OQ-E05-2 undeployed 404 HTML responses as KashierNotFoundError', async () => {
+      const listClient = createReplayClient(findCase(oqE05, 'oq-e05-1-list-merchant-tokens-404'));
+      const listErr = await listClient.tokens
+        .list({ page: 1, limit: 10, sortType: -1 })
+        .catch((e: unknown) => e);
+      expect(listErr).toBeInstanceOf(KashierNotFoundError);
+      expect((listErr as KashierNotFoundError).httpStatus).toBe(404);
+
+      const deleteClient = createReplayClient(
+        findCase(oqE05, 'oq-e05-1-delete-merchant-token-404'),
+      );
+      const delErr = await deleteClient.tokens
+        .delete('probe-nonexistent-e05-token-0000')
+        .catch((e: unknown) => e);
+      expect(delErr).toBeInstanceOf(KashierNotFoundError);
+      expect((delErr as KashierNotFoundError).httpStatus).toBe(404);
+
+      const exportClient = createReplayClient(
+        findCase(oqE05, 'oq-e05-2-export-merchant-tokens-404'),
+      );
+      const exportErr = await exportClient.tokens.export().catch((e: unknown) => e);
+      expect(exportErr).toBeInstanceOf(KashierNotFoundError);
+      expect((exportErr as KashierNotFoundError).httpStatus).toBe(404);
+    });
+
+    it('replays OQ-E05-3 POST and GET fep/v3/cards/tokens fixtures', async () => {
+      const createClient = createReplayClient(findCase(oqE05, 'oq-e05-3-create-card-token'));
+      const created = await createClient.tokens.create({
+        customerReference: 'cust_test_redacted',
+        card: {
+          number: '4111111111111111',
+          expiry: { month: '12', year: '29' },
+          nameOnCard: 'SDK Sandbox Test',
+          securityCode: '123',
+        },
+      });
+      expect(created.status).toBe('SUCCESS');
+      expect(created.response?.paymentMethod?.card?.cardToken).toBe('tok_test_redacted');
+      expect(created.response?.paymentMethod?.card?.agreement?.id).toBe('agr_test_redacted');
+
+      const getClient = createReplayClient(findCase(oqE05, 'oq-e05-3-get-card-token'));
+      const fetched = await getClient.tokens.get('tok_test_redacted', {
+        customerReference: 'cust_test_redacted',
+      });
+      expect(fetched.status).toBe('SUCCESS');
+      expect(fetched.response?.paymentMethod?.card?.cardToken).toBe('tok_test_redacted');
+      expect(fetched.response?.paymentMethod?.card?.type).toBe('perm');
+    });
+
+    it('replays OQ-E05-4 / OQ-4 CIT 3DS, MIT CONTAUTH captured, MIT RECURRING rejected, MIT MOTO captured, and invalid plan fixtures', async () => {
+      const citClient = createReplayClient(findCase(oqE05, 'oq-e05-4-charge-cit-ecommerce-3ds'));
+      const citRes = await citClient.tokens.charge({
+        interactionSource: 'ECOMMERCE',
+        cardToken: 'tok_test_redacted',
+        securityCode: '123',
+        order: { reference: 'SDK-E05-CIT-1000', amount: '10', currency: 'EGP' },
+        customer: { reference: 'cust_test_redacted' },
+      });
+      const citAssessment = citClient.tokens.getChargeOutcome(citRes);
+      expect(citAssessment.outcome).toBe('authentication_required');
+      expect(citAssessment.requires3DS).toBe(true);
+      expect(citAssessment.redirectUrl).toContain('3dsRedirect');
+
+      const contauthClient = createReplayClient(
+        findCase(oqE05, 'oq-e05-4-charge-mit-contauth-captured'),
+      );
+      const contauthRes = await contauthClient.tokens.charge({
+        interactionSource: 'CONTAUTH',
+        cardToken: 'tok_test_redacted',
+        agreement: { id: 'agr_test_redacted' },
+        order: { reference: 'SDK-E05-CONTAUTH-1000', amount: '10', currency: 'EGP' },
+        customer: { reference: 'cust_test_redacted' },
+      });
+      const contauthAssessment = contauthClient.tokens.getChargeOutcome(contauthRes);
+      expect(contauthAssessment.outcome).toBe('captured');
+      expect(contauthAssessment.isCaptured).toBe(true);
+
+      const recurringClient = createReplayClient(
+        findCase(oqE05, 'oq-e05-4-charge-mit-recurring-rejected'),
+      );
+      const recurringErr = await recurringClient.tokens
+        .charge({
+          interactionSource: 'RECURRING',
+          cardToken: 'tok_test_redacted',
+          agreement: { id: 'agr_test_redacted' },
+          order: { reference: 'SDK-E05-RECURRING-1000', amount: '10', currency: 'EGP' },
+          customer: { reference: 'cust_test_redacted' },
+        })
+        .catch((e: unknown) => e);
+      expect(recurringErr).toBeInstanceOf(KashierValidationError);
+      expect((recurringErr as KashierValidationError).message).toMatch(
+        /transaction\.source must be set to MERCHANT/i,
+      );
+
+      const motoClient = createReplayClient(findCase(oqE05, 'oq-e05-4-charge-mit-moto-captured'));
+      const motoRes = await motoClient.tokens.charge({
+        interactionSource: 'MOTO',
+        cardToken: 'tok_test_redacted',
+        order: { reference: 'SDK-E05-MOTO-1000', amount: '10', currency: 'EGP' },
+        customer: { reference: 'cust_test_redacted' },
+      });
+      expect(motoClient.tokens.getChargeOutcome(motoRes).outcome).toBe('captured');
+
+      const planClient = createReplayClient(findCase(oqE05, 'oq-e05-4-charge-invalid-plan'));
+      const planErr = await planClient.tokens
+        .charge({
+          interactionSource: 'ECOMMERCE',
+          cardToken: 'tok_test_redacted',
+          securityCode: '123',
+          installments: { planId: 'probe-plan-0000' },
+          order: { reference: 'SDK-E05-PLAN-1000', amount: '10', currency: 'EGP' },
+          customer: { reference: 'cust_test_redacted' },
+        })
+        .catch((e: unknown) => e);
+      expect(planErr).toBeInstanceOf(KashierValidationError);
+      expect((planErr as KashierValidationError).httpStatus).toBe(400);
+
+      const invalidCardClient = createReplayClient(
+        findCase(oqE05, 'oq-e05-4-charge-invalid-card-details'),
+      );
+      const invalidCardErr = await invalidCardClient.tokens
+        .charge({
+          interactionSource: 'CONTAUTH',
+          cardToken: 'probe-nonexistent-e05-token-0000',
+          agreement: { id: 'probe-agreement-0000' },
+          order: { reference: 'SDK-E05-INVALID-1000', amount: '10', currency: 'EGP' },
+          customer: { reference: 'cust_test_redacted' },
+        })
+        .catch((e: unknown) => e);
+      expect(invalidCardErr).toBeInstanceOf(KashierValidationError);
+      expect((invalidCardErr as KashierValidationError).httpStatus).toBe(400);
+      expect((invalidCardErr as KashierValidationError).message).toMatch(
+        /card details is invalid/i,
+      );
+    });
+
+    it('replays OQ-E05-5 recurring session extended SessionAgreement fixture', async () => {
+      const sessClient = createReplayClient(
+        findCase(oqE05, 'oq-e05-5-recurring-session-extended-agreement'),
+      );
+      const session = await sessClient.sessions.create({
+        amount: '10.00',
+        currency: 'EGP',
+        order: 'SDK-E05-SESS-1000',
+        expireAt: '2026-12-01T11:47:22.586Z',
+        merchantRedirect: 'https://example.com/callback',
+        customer: { reference: 'cust_test_redacted', email: 'sandbox-test@example.com' },
+        saveCard: 'forced',
+        interactionSource: 'RECURRING',
+        agreement: {
+          type: 'RECURRING',
+          amountVariability: 'VARIABLE',
+          paymentFrequency: 'MONTHLY',
+          expiryDate: '2027-12-01T11:17:22.586Z',
+          minimumDaysBetweenPayments: 30,
+          maximumAmountPerPayment: 500,
+          numberOfPayments: 12,
+        },
+      });
+      expect(session.status).toBe('CREATED');
+      expect(session.paymentParams?.agreement?.paymentFrequency).toBe('MONTHLY');
+      expect(session.paymentParams?.agreement?.numberOfPayments).toBe(12);
     });
   });
 });

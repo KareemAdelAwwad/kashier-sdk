@@ -36,9 +36,11 @@ export interface TokenCardExpiry {
  * Interaction sources accepted for Merchant-Initiated (MIT) recurring token charges (`OQ-4`).
  *
  * @remarks
- * `'CONTAUTH'` is documented in Kashier's recurring billing guide and is recommended;
- * `'RECURRING'` is documented in the Pay-with-Token guide. Both are union-typed safely
- * until live vaulted sandbox confirmation (`OQ-E05-4`).
+ * Empirically verified against `test-fep.kashier.io` (`OQ-E05-4` / `OQ-4`): `'CONTAUTH'` maps to
+ * MPGS `transaction.source = MERCHANT` and captures MIT recurring charges (`HTTP 200 CAPTURED`),
+ * whereas `'RECURRING'` maps to `INTERNET` and is rejected by MPGS on subsequent agreement charges
+ * (`HTTP 400 INVALID_REQUEST`). Always prefer `'CONTAUTH'`; `'RECURRING'` is retained in the union
+ * for forward compatibility with accounts or gateways that accept it.
  */
 export const RECURRING_INTERACTION_SOURCES = Object.freeze(['CONTAUTH', 'RECURRING'] as const);
 

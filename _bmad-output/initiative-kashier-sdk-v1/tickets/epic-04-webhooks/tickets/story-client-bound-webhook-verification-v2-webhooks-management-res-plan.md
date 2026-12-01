@@ -3,7 +3,7 @@ title: 'Client-bound webhook verification, /v2/webhooks management resource, and
 type: feature
 ticket: '2'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: '2a6a1e5ad6bfc1acb6ecb73adf73d315a25d8d9b'
 route: full
 route_source: auto

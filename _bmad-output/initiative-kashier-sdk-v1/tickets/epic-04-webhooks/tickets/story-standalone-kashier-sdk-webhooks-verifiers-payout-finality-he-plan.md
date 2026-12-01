@@ -3,7 +3,7 @@ title: 'Standalone kashier-sdk/webhooks verifiers, payout finality helpers, and 
 type: feature
 ticket: '1'
 created: '2026-11-30'
-status: built
+status: done
 baseline_revision: 'b72f1f380d92b40472fbf2a8a5c3a8f18ed6da98'
 route: full
 route_source: auto

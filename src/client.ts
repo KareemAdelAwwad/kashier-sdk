@@ -10,6 +10,7 @@ import type {
 } from './core/types';
 import { createOrdersResource, type OrdersResource } from './resources/orders';
 import { createSessionsResource, type SessionsResource } from './resources/sessions';
+import { createTokensResource, type TokensResource } from './resources/tokens';
 import { createWebhooksResource, type WebhooksResource } from './resources/webhooks';
 
 /**
@@ -26,6 +27,7 @@ export class Kashier {
   readonly crypto: KashierBoundCrypto;
   readonly sessions: SessionsResource;
   readonly orders: OrdersResource;
+  readonly tokens: TokensResource;
   readonly webhooks: WebhooksResource;
 
   constructor(config: KashierConfig) {
@@ -74,6 +76,7 @@ export class Kashier {
 
     this.sessions = createSessionsResource(this.#http, this.#credentials);
     this.orders = createOrdersResource(this.#http, this.#credentials);
+    this.tokens = createTokensResource(this.#http, this.#credentials);
     this.webhooks = createWebhooksResource(this.#http, this.#credentials);
   }
 }

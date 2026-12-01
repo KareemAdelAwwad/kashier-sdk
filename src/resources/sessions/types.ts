@@ -129,11 +129,40 @@ export interface SessionHistoryEntry {
 export type SessionAgreementType = 'RECURRING' | 'UNSCHEDULED';
 
 /**
+ * Amount variability mode for a recurring billing agreement (`E05`).
+ */
+export type SessionAgreementAmountVariability = 'FIXED' | 'VARIABLE' | (string & {});
+
+/**
+ * Billing frequency for a recurring billing agreement (`E05`).
+ */
+export type SessionAgreementFrequency =
+  | 'DAILY'
+  | 'WEEKLY'
+  | 'MONTHLY'
+  | 'YEARLY'
+  | 'AD_HOC'
+  | (string & {});
+
+/**
  * Minimal empirically verified billing agreement base (`OQ-3`).
- * Extended by recurring/tokens modules with full billing schedule properties.
+ * Extended by `SessionAgreement` with full billing schedule properties.
  */
 export interface SessionAgreementBase {
   type: SessionAgreementType;
+}
+
+/**
+ * Typed billing agreement schedule for recurring or unscheduled Payment Sessions v3 (`E05`).
+ */
+export interface SessionAgreement extends SessionAgreementBase {
+  amountVariability?: SessionAgreementAmountVariability | undefined;
+  paymentFrequency?: SessionAgreementFrequency | undefined;
+  expiryDate?: string | Date | undefined;
+  minimumDaysBetweenPayments?: number | undefined;
+  maximumAmountPerPayment?: number | string | undefined;
+  numberOfPayments?: number | undefined;
+  id?: string | undefined;
 }
 
 /**
@@ -173,7 +202,7 @@ export interface CreatePaymentSessionBaseParams {
  * Parameters for `client.sessions.create()`, generic over `TAgreement` for recurring consent extensions.
  */
 export interface CreatePaymentSessionParams<
-  TAgreement extends SessionAgreementBase = SessionAgreementBase,
+  TAgreement extends SessionAgreementBase = SessionAgreement,
 > extends CreatePaymentSessionBaseParams {
   interactionSource?: SessionInteractionSource | undefined;
   agreement?: TAgreement | undefined;
@@ -215,7 +244,7 @@ export interface PaymentSessionParamsEcho {
   readonly saveCard?: SessionSaveCardMode | (string & {}) | undefined;
   readonly retrieveSavedCard?: boolean | undefined;
   readonly interactionSource?: SessionInteractionSource | (string & {}) | undefined;
-  readonly agreement?: Readonly<SessionAgreementBase & Record<string, unknown>> | undefined;
+  readonly agreement?: Readonly<SessionAgreement & Record<string, unknown>> | undefined;
   readonly enable3DS?: boolean | undefined;
   readonly serverWebhook?: string | undefined;
   readonly notes?: string | undefined;
@@ -406,7 +435,7 @@ export interface SessionsResource {
    * @remarks
    * Warning: Do not log unredacted `PaymentSession` responses (`apiKey` echo).
    */
-  readonly create: <TAgreement extends SessionAgreementBase = SessionAgreementBase>(
+  readonly create: <TAgreement extends SessionAgreementBase = SessionAgreement>(
     params: CreatePaymentSessionParams<TAgreement>,
     options?: RequestOptions,
   ) => Promise<PaymentSession>;

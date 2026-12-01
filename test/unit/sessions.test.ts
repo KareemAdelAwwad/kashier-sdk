@@ -489,6 +489,253 @@ describe('client.sessions.create', () => {
     const rejectedCharge: ChargeCurrency = displayCode;
     void rejectedCharge;
   });
+
+  it('serializes extended recurring SessionAgreement (including Date expiryDate), strips undefined, and preserves custom <TAgreement> keys', async () => {
+    const { fetch, calls } = createMockFetch(() => jsonResponse(buildSampleSession()));
+    const client = new Kashier({
+      merchantId: 'MID-REC-001',
+      secretKey: 'ksk_test_rec_secret',
+      paymentApiKey: 'pay-api-rec',
+      mode: 'test',
+      fetch,
+    });
+
+    await client.sessions.create({
+      ...VALID_BASE_PARAMS,
+      customer: { email: 'sub@example.com', reference: '  CUST-REC-42  ' },
+      saveCard: 'forced',
+      retrieveSavedCard: true,
+      interactionSource: 'RECURRING',
+      agreement: {
+        type: 'RECURRING',
+        amountVariability: 'VARIABLE',
+        paymentFrequency: 'MONTHLY',
+        expiryDate: new Date('2027-12-31T23:59:59.000Z'),
+        minimumDaysBetweenPayments: 28,
+        maximumAmountPerPayment: '500.00',
+        numberOfPayments: 12,
+        id: '  AGR-123  ',
+      },
+    });
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.jsonBody).toMatchObject({
+      customer: { email: 'sub@example.com', reference: 'CUST-REC-42' },
+      saveCard: 'forced',
+      retrieveSavedCard: true,
+      interactionSource: 'RECURRING',
+      agreement: {
+        type: 'RECURRING',
+        amountVariability: 'VARIABLE',
+        paymentFrequency: 'MONTHLY',
+        expiryDate: '2027-12-31T23:59:59.000Z',
+        minimumDaysBetweenPayments: 28,
+        maximumAmountPerPayment: '500.00',
+        numberOfPayments: 12,
+        id: 'AGR-123',
+      },
+    });
+
+    // Backward-compatible minimal SessionAgreementBase and custom <TAgreement>
+    interface CustomAgreement {
+      type: 'UNSCHEDULED';
+      customPlanCode: string;
+      ignoredOptional?: string | undefined;
+    }
+
+    await client.sessions.create<CustomAgreement>({
+      ...VALID_BASE_PARAMS,
+      customer: { reference: 'CUST-CUSTOM-1' },
+      agreement: {
+        type: 'UNSCHEDULED',
+        customPlanCode: 'ENTERPRISE-V1',
+        ignoredOptional: undefined,
+      },
+    });
+
+    const customAgreementBody = calls[1]?.jsonBody?.agreement as Record<string, unknown>;
+    expect(customAgreementBody).toEqual({
+      type: 'UNSCHEDULED',
+      customPlanCode: 'ENTERPRISE-V1',
+    });
+    expect('ignoredOptional' in customAgreementBody).toBe(false);
+
+    // Numeric maximumAmountPerPayment and retrieveSavedCard: false without customer.reference still works
+    await client.sessions.create({
+      ...VALID_BASE_PARAMS,
+      customer: { email: 'onetime@example.com' },
+      retrieveSavedCard: false,
+      interactionSource: 'ECOMMERCE',
+    });
+    expect(calls).toHaveLength(3);
+  });
+
+  it('rejects card-saving or recurring sessions missing customer.reference and invalid agreement/consent fields pre-flight', async () => {
+    const { fetch, calls } = createMockFetch(() => jsonResponse(buildSampleSession()));
+    const client = new Kashier({
+      merchantId: 'MID-REC-GUARD',
+      secretKey: 'ksk_test_rec_guard',
+      paymentApiKey: 'pay-api-rec-guard',
+      mode: 'test',
+      fetch,
+    });
+
+    const invalidCases: Array<{ label: string; input: Record<string, unknown> }> = [
+      {
+        label: 'saveCard optional without customer.reference',
+        input: { ...VALID_BASE_PARAMS, customer: { email: 'a@b.com' }, saveCard: 'optional' },
+      },
+      {
+        label: 'saveCard forced with blank customer.reference',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { email: 'a@b.com', reference: '   ' },
+          saveCard: 'forced',
+        },
+      },
+      {
+        label: 'retrieveSavedCard true without customer.reference',
+        input: { ...VALID_BASE_PARAMS, customer: { email: 'a@b.com' }, retrieveSavedCard: true },
+      },
+      {
+        label: 'interactionSource RECURRING without customer.reference',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { email: 'a@b.com' },
+          interactionSource: 'RECURRING',
+        },
+      },
+      {
+        label: 'agreement without customer.reference',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { email: 'a@b.com' },
+          agreement: { type: 'RECURRING' },
+        },
+      },
+      {
+        label: 'invalid saveCard value',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          saveCard: 'always',
+        },
+      },
+      {
+        label: 'non-boolean retrieveSavedCard',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          retrieveSavedCard: 'true',
+        },
+      },
+      {
+        label: 'invalid interactionSource',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          interactionSource: 'CONTAUTH',
+        },
+      },
+      {
+        label: 'non-object agreement',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: 'RECURRING',
+        },
+      },
+      {
+        label: 'invalid agreement.type',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'ONE_TIME' },
+        },
+      },
+      {
+        label: 'invalid agreement.expiryDate string',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', expiryDate: 'not-a-date' },
+        },
+      },
+      {
+        label: 'invalid agreement.expiryDate Date',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', expiryDate: new Date('invalid') },
+        },
+      },
+      {
+        label: 'zero agreement.minimumDaysBetweenPayments',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', minimumDaysBetweenPayments: 0 },
+        },
+      },
+      {
+        label: 'negative agreement.maximumAmountPerPayment',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', maximumAmountPerPayment: -10 },
+        },
+      },
+      {
+        label: 'zero string agreement.maximumAmountPerPayment',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', maximumAmountPerPayment: '0.00' },
+        },
+      },
+      {
+        label: 'non-integer agreement.numberOfPayments',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', numberOfPayments: 2.5 },
+        },
+      },
+      {
+        label: 'blank agreement.id',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', id: '   ' },
+        },
+      },
+      {
+        label: 'blank agreement.amountVariability',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', amountVariability: '  ' },
+        },
+      },
+      {
+        label: 'blank agreement.paymentFrequency',
+        input: {
+          ...VALID_BASE_PARAMS,
+          customer: { reference: 'CUST-1' },
+          agreement: { type: 'RECURRING', paymentFrequency: '' },
+        },
+      },
+    ];
+
+    for (const { label, input } of invalidCases) {
+      await expect(
+        client.sessions.create(input as unknown as CreatePaymentSessionParams),
+        `Expected KashierConfigError for ${label}`,
+      ).rejects.toBeInstanceOf(KashierConfigError);
+    }
+
+    expect(calls).toHaveLength(0);
+  });
 });
 
 describe('client.sessions.list', () => {

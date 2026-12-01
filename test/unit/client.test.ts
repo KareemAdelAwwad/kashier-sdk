@@ -119,6 +119,7 @@ describe('Kashier client instantiation and isolation', () => {
       'mode',
       'orders',
       'sessions',
+      'tokens',
       'webhooks',
     ]);
     expect(Object.getOwnPropertyNames(client).sort()).toEqual([
@@ -127,6 +128,7 @@ describe('Kashier client instantiation and isolation', () => {
       'mode',
       'orders',
       'sessions',
+      'tokens',
       'webhooks',
     ]);
     expect(Object.isFrozen(client.sessions)).toBe(true);
@@ -149,6 +151,16 @@ describe('Kashier client instantiation and isolation', () => {
       'reverse',
       'search',
       'void',
+    ]);
+    expect(Object.isFrozen(client.tokens)).toBe(true);
+    expect(Object.keys(client.tokens).sort()).toEqual([
+      'create',
+      'delete',
+      'deleteByCustomer',
+      'export',
+      'get',
+      'list',
+      'listByCustomer',
     ]);
     expect(Object.isFrozen(client.webhooks)).toBe(true);
     expect(Object.keys(client.webhooks).sort()).toEqual([
@@ -175,6 +187,7 @@ describe('Kashier client instantiation and isolation', () => {
     const inspected = inspect(client, { depth: 5, showHidden: true });
     const inspectedSessions = inspect(client.sessions, { depth: 5, showHidden: true });
     const inspectedOrders = inspect(client.orders, { depth: 5, showHidden: true });
+    const inspectedTokens = inspect(client.tokens, { depth: 5, showHidden: true });
     const inspectedWebhooks = inspect(client.webhooks, { depth: 5, showHidden: true });
 
     for (const secret of [secretKey, paymentApiKey, transferApiKey]) {
@@ -182,6 +195,7 @@ describe('Kashier client instantiation and isolation', () => {
       expect(inspected).not.toContain(secret);
       expect(inspectedSessions).not.toContain(secret);
       expect(inspectedOrders).not.toContain(secret);
+      expect(inspectedTokens).not.toContain(secret);
       expect(inspectedWebhooks).not.toContain(secret);
     }
   });
@@ -512,6 +526,7 @@ describe('Kashier client instantiation and isolation', () => {
 
   it('exports the exact contract.yaml public value surface with no default singleton', () => {
     const expectedExports = [
+      'CARD_BRANDS',
       'DEFAULT_REQUIRED_PAYMENT_SIGNED_FIELDS',
       'KASHIER_CHECKOUT_ORIGIN',
       'Kashier',
@@ -557,11 +572,12 @@ describe('Kashier client instantiation and isolation', () => {
       'verifyRedirectSignature',
       'verifyWebhook',
     ];
-    expect(expectedExports).toHaveLength(44);
+    expect(expectedExports).toHaveLength(45);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);
     expect('createSessionsResource' in sdk).toBe(false);
+    expect('createTokensResource' in sdk).toBe(false);
     expect('createWebhooksResource' in sdk).toBe(false);
     expect('HttpClient' in sdk).toBe(false);
     expect('MerchantCredentials' in sdk).toBe(false);

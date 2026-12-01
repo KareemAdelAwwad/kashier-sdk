@@ -1067,3 +1067,162 @@ describe('Telemetry hooks & failure isolation', () => {
     expect((outerCause.cause as Error).message).toBe('connect ECONNREFUSED [REDACTED]');
   });
 });
+
+describe('Binary HTTP responses and request-scoped extraSecrets scrubbing', () => {
+  it('returns Uint8Array + contentType + contentDisposition on HTTP 200 without forcing Accept: application/json', async () => {
+    const { http, fetchMock } = createHttpClient();
+    const rawBytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe]);
+
+    fetchMock.mockResolvedValueOnce(
+      new Response(rawBytes, {
+        status: 200,
+        headers: {
+          'content-type': 'application/octet-stream',
+          'content-disposition': 'attachment; filename="tokens.xlsx"',
+        },
+      }),
+    );
+
+    const res = await http.request<{
+      data: Uint8Array;
+      contentType: string | undefined;
+      contentDisposition: string | undefined;
+    }>({
+      method: 'GET',
+      host: 'api',
+      path: '/v3/payment/tokenization/tokens/export',
+      auth: 'secretKey',
+      responseType: 'binary',
+    });
+
+    expect(res.data).toBeInstanceOf(Uint8Array);
+    expect(Array.from(res.data)).toEqual([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0xfe]);
+    expect(res.contentType).toBe('application/octet-stream');
+    expect(res.contentDisposition).toBe('attachment; filename="tokens.xlsx"');
+
+    const sentHeaders = fetchMock.mock.calls[0]?.[1]?.headers as Headers;
+    expect(sentHeaders.has('accept')).toBe(false);
+    expect(sentHeaders.get('authorization')).toBe('ksk_test_secret_abc123');
+  });
+
+  it('returns empty Uint8Array on HTTP 204 when responseType is binary', async () => {
+    const { http, fetchMock } = createHttpClient();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const res = await http.request<{
+      data: Uint8Array;
+      contentType: string | undefined;
+      contentDisposition: string | undefined;
+    }>({
+      method: 'GET',
+      host: 'api',
+      path: '/v3/payment/tokenization/tokens/export',
+      auth: 'secretKey',
+      responseType: 'binary',
+    });
+
+    expect(res.data).toBeInstanceOf(Uint8Array);
+    expect(res.data.byteLength).toBe(0);
+    expect(res.contentType).toBeUndefined();
+    expect(res.contentDisposition).toBeUndefined();
+  });
+
+  it('decodes non-2xx binary error bytes as UTF-8 JSON or text into normalized KashierApiError subclasses', async () => {
+    const { http, fetchMock } = createHttpClient({ maxRetries: 0 });
+    const jsonBytes = new TextEncoder().encode(
+      JSON.stringify({
+        message: 'Export unavailable for ksk_test_secret_abc123',
+        code: 'EXPORT_DISABLED',
+      }),
+    );
+    fetchMock.mockResolvedValueOnce(
+      new Response(jsonBytes, {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+
+    const err400 = await http
+      .request({
+        method: 'GET',
+        host: 'api',
+        path: '/v3/payment/tokenization/tokens/export',
+        auth: 'secretKey',
+        responseType: 'binary',
+      })
+      .catch((e: unknown) => e);
+
+    expect(err400).toBeInstanceOf(KashierValidationError);
+    expect((err400 as KashierValidationError).code).toBe('EXPORT_DISABLED');
+    expect((err400 as KashierValidationError).message).toBe('Export unavailable for [REDACTED]');
+
+    const textBytes = new TextEncoder().encode('Upstream export error');
+    fetchMock.mockResolvedValueOnce(
+      new Response(textBytes, {
+        status: 503,
+        statusText: 'Service Unavailable',
+      }),
+    );
+
+    const err503 = await http
+      .request({
+        method: 'GET',
+        host: 'api',
+        path: '/v3/payment/tokenization/tokens/export',
+        auth: 'secretKey',
+        responseType: 'binary',
+      })
+      .catch((e: unknown) => e);
+
+    expect(err503).toBeInstanceOf(KashierServerError);
+    expect((err503 as KashierServerError).rawBody).toBe('Upstream export error');
+  });
+
+  it('merges spec.extraSecrets into request-scoped error and cause scrubbing', async () => {
+    const { http, fetchMock } = createHttpClient({ maxRetries: 0 });
+    const rawPan = '5123450000002346';
+
+    fetchMock.mockResolvedValueOnce(
+      jsonResponse(
+        {
+          message: `Card ${rawPan} is invalid`,
+          error: { detail: `PAN=${rawPan}` },
+        },
+        { status: 400 },
+      ),
+    );
+
+    const apiErr = await http
+      .request({
+        method: 'POST',
+        host: 'fep',
+        path: '/v3/cards/tokens',
+        auth: 'kashierHash',
+        hash: { kind: 'tokenization', customerReference: 'CUST-1' },
+        body: { number: rawPan },
+        extraSecrets: [rawPan],
+      })
+      .catch((e: unknown) => e);
+
+    expect(apiErr).toBeInstanceOf(KashierValidationError);
+    expect((apiErr as KashierValidationError).message).toBe('Card [REDACTED] is invalid');
+    expect(JSON.stringify((apiErr as KashierValidationError).toJSON())).not.toContain(rawPan);
+
+    fetchMock.mockRejectedValueOnce(new Error(`Socket error while sending ${rawPan}`));
+    const netErr = await http
+      .request({
+        method: 'POST',
+        host: 'fep',
+        path: '/v3/cards/tokens',
+        auth: 'kashierHash',
+        hash: { kind: 'tokenization', customerReference: 'CUST-1' },
+        body: { number: rawPan },
+        extraSecrets: [rawPan],
+      })
+      .catch((e: unknown) => e);
+
+    expect(netErr).toBeInstanceOf(KashierNetworkError);
+    expect((netErr as KashierNetworkError).message).not.toContain(rawPan);
+    expect(JSON.stringify((netErr as KashierNetworkError).toJSON())).not.toContain(rawPan);
+  });
+});

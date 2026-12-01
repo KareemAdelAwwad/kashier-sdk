@@ -10,6 +10,7 @@ import {
   scrubString,
 } from './errors';
 import type {
+  BinaryResponse,
   MerchantCredentials,
   RequestSpec,
   ResolvedClientConfig,
@@ -296,10 +297,25 @@ export class HttpClient {
       responseType,
     });
     const kashierHash = headers.get('kashier-hash');
-    const requestSecrets: readonly string[] =
-      kashierHash !== null && kashierHash.length > 0
-        ? [...this.#secrets, kashierHash]
-        : this.#secrets;
+    const extraSecrets = spec.extraSecrets;
+    let requestSecrets: readonly string[] = this.#secrets;
+    if (
+      (kashierHash !== null && kashierHash.length > 0) ||
+      (extraSecrets !== undefined && extraSecrets.length > 0)
+    ) {
+      const merged: string[] = [...this.#secrets];
+      if (kashierHash !== null && kashierHash.length > 0) {
+        merged.push(kashierHash);
+      }
+      if (extraSecrets !== undefined) {
+        for (const secret of extraSecrets) {
+          if (typeof secret === 'string' && secret.length > 0) {
+            merged.push(secret);
+          }
+        }
+      }
+      requestSecrets = merged;
+    }
     const serializedBody = hasBody ? JSON.stringify(spec.body) : undefined;
     const callerSignal = options?.signal;
     const fetchFn = this.#config.fetch;
@@ -327,7 +343,8 @@ export class HttpClient {
       const composed = composeAbortSignals(timeoutMs, callerSignal);
 
       let response: Response;
-      let rawText: string;
+      let rawText = '';
+      let rawBytes: Uint8Array | undefined;
 
       try {
         const init: RequestInit = {
@@ -340,7 +357,14 @@ export class HttpClient {
         }
 
         response = await fetchFn(url, init);
-        rawText = response.status === 204 ? '' : await response.text();
+        if (responseType === 'binary') {
+          rawBytes =
+            response.status === 204
+              ? new Uint8Array(0)
+              : new Uint8Array(await response.arrayBuffer());
+        } else {
+          rawText = response.status === 204 ? '' : await response.text();
+        }
       } catch (err) {
         const isCallerAbort = callerSignal?.aborted ?? false;
         const isTimeout = composed.isTimeout();
@@ -397,6 +421,16 @@ export class HttpClient {
       composed.cleanup();
 
       if (response.ok) {
+        if (responseType === 'binary') {
+          const binaryResult: BinaryResponse = {
+            data: rawBytes ?? new Uint8Array(0),
+            contentType: response.headers.get('content-type') ?? undefined,
+            contentDisposition: response.headers.get('content-disposition') ?? undefined,
+          };
+          this.#emitResponse(spec, cleanPath, attempt, response.status, attemptStartMs);
+          return binaryResult as T;
+        }
+
         if (response.status === 204) {
           this.#emitResponse(spec, cleanPath, attempt, response.status, attemptStartMs);
           return undefined as T;
@@ -430,6 +464,10 @@ export class HttpClient {
       }
 
       // Non-2xx response
+      if (responseType === 'binary' && rawBytes !== undefined && rawBytes.byteLength > 0) {
+        rawText = new TextDecoder('utf-8').decode(rawBytes);
+      }
+
       let parsedErrorBody: unknown;
       if (rawText.trim().length === 0) {
         parsedErrorBody = undefined;

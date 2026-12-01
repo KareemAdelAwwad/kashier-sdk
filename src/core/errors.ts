@@ -16,7 +16,23 @@ export const REDACTED_CANONICAL_KEYS: ReadonlySet<string> = new Set<string>([
   'xkashiersignature',
   'cookie',
   'setcookie',
+  'securitycode',
+  'cvv',
+  'cvc',
+  'cvv2',
+  'pan',
+  'cardnumber',
 ]);
+
+const UNMASKED_PAN_DIGITS_REGEX = /^\d{13,19}$/;
+
+function isUnmaskedPan(value: string): boolean {
+  if (value.includes('*')) {
+    return false;
+  }
+  const stripped = value.replace(/[ -]/g, '');
+  return UNMASKED_PAN_DIGITS_REGEX.test(stripped);
+}
 
 export function normalizeRedactionKey(key: string): string {
   return key.toLowerCase().replace(/[-_]/g, '');
@@ -93,6 +109,7 @@ function redactValueInternal(
   value: unknown,
   preparedSecrets: readonly string[],
   ancestors: WeakSet<object>,
+  insideCardObject = false,
 ): unknown {
   if (typeof value === 'string') {
     return scrubString(value, preparedSecrets);
@@ -119,15 +136,30 @@ function redactValueInternal(
   ancestors.add(value);
   try {
     if (Array.isArray(value)) {
-      return value.map((item) => redactValueInternal(item, preparedSecrets, ancestors));
+      return value.map((item) =>
+        redactValueInternal(item, preparedSecrets, ancestors, insideCardObject),
+      );
     }
 
     const out: Record<string, unknown> = {};
     for (const [key, entryValue] of Object.entries(value)) {
-      if (isRedactedKey(key)) {
+      const normalizedKey = normalizeRedactionKey(key);
+      if (REDACTED_CANONICAL_KEYS.has(normalizedKey)) {
+        out[key] = REDACTED;
+      } else if (
+        insideCardObject &&
+        normalizedKey === 'number' &&
+        typeof entryValue === 'string' &&
+        isUnmaskedPan(entryValue)
+      ) {
         out[key] = REDACTED;
       } else {
-        out[key] = redactValueInternal(entryValue, preparedSecrets, ancestors);
+        out[key] = redactValueInternal(
+          entryValue,
+          preparedSecrets,
+          ancestors,
+          normalizedKey === 'card',
+        );
       }
     }
     return out;

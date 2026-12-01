@@ -23,7 +23,16 @@ export type AuthMode = 'secretKey' | 'secretAndApiKey' | 'kashierHash' | 'secret
 /**
  * Internal response parsing mode for `HttpClient.request()`.
  */
-export type ResponseType = 'json' | 'text';
+export type ResponseType = 'json' | 'text' | 'binary';
+
+/**
+ * Internal binary response payload returned when `RequestSpec.responseType === 'binary'`.
+ */
+export interface BinaryResponse {
+  readonly data: Uint8Array;
+  readonly contentType: string | undefined;
+  readonly contentDisposition: string | undefined;
+}
 
 /**
  * Declarative specification for computing a request-time `Kashier-Hash` header.
@@ -57,6 +66,7 @@ export interface RequestSpec {
   readonly query?: Record<string, string | number | boolean | undefined> | undefined;
   readonly body?: unknown;
   readonly responseType?: ResponseType | undefined;
+  readonly extraSecrets?: readonly string[] | undefined;
   readonly options?: RequestOptions | undefined;
 }
 

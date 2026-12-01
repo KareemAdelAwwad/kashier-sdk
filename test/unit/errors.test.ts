@@ -1,6 +1,11 @@
 import { inspect } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { parseRetryAfterMs, redactHeaders, redactObject } from '../../src/core/errors';
+import {
+  normalizeApiError,
+  parseRetryAfterMs,
+  redactHeaders,
+  redactObject,
+} from '../../src/core/errors';
 import {
   KashierApiError,
   KashierAuthError,
@@ -197,5 +202,124 @@ describe('KashierError hierarchy, redaction, and Retry-After parsing', () => {
     expect(parseRetryAfterMs('', now)).toBeUndefined();
     expect(parseRetryAfterMs(null, now)).toBeUndefined();
     expect(parseRetryAfterMs(undefined, now)).toBeUndefined();
+  });
+
+  it('redacts CVV/PAN canonical keys across case/hyphen/underscore variants and headers', () => {
+    const err = normalizeApiError({
+      httpStatus: 400,
+      endpoint: 'POST /v3/cards/tokens',
+      rawBody: {
+        message: 'Card rejected',
+        securityCode: '737',
+        'security-code': '848',
+        SECURITY_CODE: '959',
+        cvv: '123',
+        CVC: '456',
+        cvv2: '7890',
+        pan: '5123450000002346',
+        cardNumber: '5123450000002346',
+        card_number: '5123-4500-0000-2346',
+        'Card-Number': '5123 4500 0000 2346',
+        nested: {
+          cvv: '321',
+          cardNumber: '4111111111111111',
+        },
+      },
+    });
+
+    const raw = err.rawBody as Record<string, unknown>;
+    expect(raw.securityCode).toBe('[REDACTED]');
+    expect(raw['security-code']).toBe('[REDACTED]');
+    expect(raw.SECURITY_CODE).toBe('[REDACTED]');
+    expect(raw.cvv).toBe('[REDACTED]');
+    expect(raw.CVC).toBe('[REDACTED]');
+    expect(raw.cvv2).toBe('[REDACTED]');
+    expect(raw.pan).toBe('[REDACTED]');
+    expect(raw.cardNumber).toBe('[REDACTED]');
+    expect(raw.card_number).toBe('[REDACTED]');
+    expect(raw['Card-Number']).toBe('[REDACTED]');
+    expect(raw.nested).toEqual({ cvv: '[REDACTED]', cardNumber: '[REDACTED]' });
+
+    const serialized = JSON.stringify(err.toJSON());
+    for (const leaked of [
+      '737',
+      '848',
+      '959',
+      '123',
+      '456',
+      '7890',
+      '5123450000002346',
+      '4111111111111111',
+    ]) {
+      expect(serialized).not.toContain(leaked);
+    }
+
+    expect(
+      redactHeaders({
+        'X-Trace': 'ok',
+        securityCode: '123',
+        cvv2: '456',
+        'card-number': '5123450000002346',
+        PAN: '4111111111111111',
+      }),
+    ).toEqual({
+      'X-Trace': 'ok',
+      securityCode: '[REDACTED]',
+      cvv2: '[REDACTED]',
+      'card-number': '[REDACTED]',
+      PAN: '[REDACTED]',
+    });
+  });
+
+  it('redacts unmasked 13-19 digit card.number while preserving masked card.number and non-card number fields', () => {
+    const redacted = redactObject({
+      paymentMethod: {
+        card: {
+          number: '5123450000002346',
+          expiry: { month: '12', year: '30', number: '5123450000002346' },
+        },
+      },
+      spacedCard: {
+        CARD: {
+          NUMBER: '5123 4500-0000 2346',
+        },
+      },
+      maskedResponse: {
+        card: {
+          number: '512345******2346',
+        },
+      },
+      shortCardNumber: {
+        card: {
+          number: '123456789012', // 12 digits (not 13-19)
+        },
+      },
+      invoice: {
+        number: '5123450000002346',
+      },
+      orderNumber: '5123450000002346',
+    }) as Record<string, unknown>;
+
+    expect(
+      ((redacted.paymentMethod as Record<string, unknown>).card as Record<string, unknown>).number,
+    ).toBe('[REDACTED]');
+    expect(
+      (
+        ((redacted.paymentMethod as Record<string, unknown>).card as Record<string, unknown>)
+          .expiry as Record<string, unknown>
+      ).number,
+    ).toBe('5123450000002346');
+    expect(
+      ((redacted.spacedCard as Record<string, unknown>).CARD as Record<string, unknown>).NUMBER,
+    ).toBe('[REDACTED]');
+    expect(
+      ((redacted.maskedResponse as Record<string, unknown>).card as Record<string, unknown>).number,
+    ).toBe('512345******2346');
+    expect(
+      ((redacted.shortCardNumber as Record<string, unknown>).card as Record<string, unknown>)
+        .number,
+    ).toBe('123456789012');
+    expect((redacted.invoice as Record<string, unknown>).number).toBe('5123450000002346');
+    expect(redacted.orderNumber).toBe('5123450000002346');
   });
 });

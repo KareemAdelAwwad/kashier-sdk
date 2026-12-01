@@ -35,5 +35,5 @@ skills-lock.json
 .agents
 
 # BMAD
-_bmad
-_bmad-output
+_bmad/
+_bmad-output/

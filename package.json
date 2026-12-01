@@ -1,6 +1,33 @@
 {
   "name": "kashier-sdk",
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Unofficial, zero-dependency, cross-runtime TypeScript SDK for the Kashier Payment Gateway (Node 20+, Bun, Cloudflare Workers).",
+  "license": "MIT",
+  "author": "Kareem Adel Awwad",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/KareemAdelAwwad/kashier-sdk.git"
+  },
+  "homepage": "https://github.com/KareemAdelAwwad/kashier-sdk#readme",
+  "bugs": {
+    "url": "https://github.com/KareemAdelAwwad/kashier-sdk/issues"
+  },
+  "keywords": [
+    "kashier",
+    "kashier-sdk",
+    "payment-gateway",
+    "payments",
+    "egypt",
+    "typescript",
+    "sdk",
+    "webhooks",
+    "cloudflare-workers",
+    "bun",
+    "zero-dependency"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "sideEffects": false,
   "main": "./dist/index.cjs",
@@ -36,7 +63,9 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "LICENSE",
+    "README.md"
   ],
   "engines": {
     "node": ">=20"

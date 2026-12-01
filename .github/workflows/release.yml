@@ -1,0 +1,57 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  verify-and-publish:
+    name: Verify & Publish to npm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Lint & Typecheck
+        run: |
+          bun run lint
+          bun run typecheck:build
+          bun run typecheck
+
+      - name: Unit & Contract Tests (Node)
+        run: npx vitest run
+
+      - name: Unit & Contract Tests (Bun)
+        run: bunx --bun vitest run
+
+      - name: Build & Audit dist
+        run: |
+          bun run build
+          bun run audit:dist
+
+      - name: Verify Package Exports (attw & publint)
+        run: bun run verify:pack
+
+      - name: Cloudflare Workers (workerd) Runtime Smoke Suite
+        run: bun run test:runtime
+
+      - name: Publish to npm with Provenance
+        run: npm publish --provenance --access public
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}

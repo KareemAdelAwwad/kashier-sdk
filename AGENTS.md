@@ -1,6 +1,6 @@
 # Kashier TypeScript SDK — Agent Engineering Rules
 
-Concise, binding standards distilled from Epics 01–02 for all work in this repository (`E03`–`E06` and maintenance).
+Concise, binding standards for all development and maintenance work in this repository.
 
 ## 1. Modular Resource Layout (No God Files)
 - Never let a resource module grow into a monolith. Organize each domain under `src/resources/<domain>/` into focused, acyclic files (e.g., `types.ts`, concern-specific helpers like `redirect.ts`/`iframe.ts`, and `index.ts` for HTTP wiring + barrel re-exports).
@@ -45,4 +45,4 @@ Concise, binding standards distilled from Epics 01–02 for all work in this rep
   - `npm test` (Node 20+) and `bunx --bun vitest run` (Bun)
   - `npm run build && npm run audit:dist && npm run verify:pack` (`tsdown`, `attw --pack .`, `publint`)
   - `npm run test:runtime` (Miniflare `workerd` smoke suite)
-  - `npm pack --dry-run` (confirm tarball ships only `dist/` + `package.json` + `README.md`)
+  - `npm pack --dry-run` (confirm tarball ships only `dist/` + `package.json` + `README.md` + `LICENSE`)

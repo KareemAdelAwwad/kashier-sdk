@@ -166,5 +166,27 @@ describe('scripts/audit-dist.mjs AST analyzer and dist verifier', () => {
     } finally {
       fs.rmSync(depsDir, { recursive: true, force: true });
     }
+
+    // 5. E05 route/factory markers (/v3/cards/, /v3/orders, createTokensResource, createSessionsResource, createOrdersResource) fail in dist/webhooks.*
+    const e05LeakDir = writeTempDist({
+      'webhooks.mjs': 'export { verify } from "./webhooks-e05.mjs";\n',
+      'webhooks-e05.mjs': `
+        const a = createTokensResource();
+        const b = createSessionsResource$1();
+        const c = createOrdersResource2();
+        export const verify = () => ["/v3/cards/customer", "/v3/orders", a, b, c];
+      `,
+    });
+    try {
+      const res = auditDist(e05LeakDir);
+      expect(res.ok).toBe(false);
+      expect(res.errors.some((e: string) => e.includes('/v3/cards/ endpoint'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('/v3/orders endpoint'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('createTokensResource'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('createSessionsResource$1'))).toBe(true);
+      expect(res.errors.some((e: string) => e.includes('createOrdersResource2'))).toBe(true);
+    } finally {
+      fs.rmSync(e05LeakDir, { recursive: true, force: true });
+    }
   });
 });

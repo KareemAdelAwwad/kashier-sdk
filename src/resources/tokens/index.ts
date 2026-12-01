@@ -2,8 +2,11 @@ import type { HttpClient } from '../../core/http';
 import type { MerchantCredentials } from '../../core/types';
 import { createCustomerTokenOps } from './customer';
 import { createMerchantTokenOps } from './merchant';
+import { getTokenChargeOutcome, isMeezaNotAllowed } from './outcomes';
+import { createPayWithTokenOp } from './pay';
 import type { TokensResource } from './types';
 
+export { getTokenChargeOutcome, isMeezaNotAllowed } from './outcomes';
 export type {
   CardBrand,
   CreateCardTokenParams,
@@ -22,13 +25,37 @@ export type {
   MerchantTokenListResponse,
   MerchantTokenPagination,
   MerchantTokenSortType,
+  PayWithTokenAuthentication,
+  PayWithTokenBaseParams,
+  PayWithTokenCardSummary,
+  PayWithTokenCitParams,
+  PayWithTokenConnectedAccount,
+  PayWithTokenCustomerParams,
+  PayWithTokenInstallments,
+  PayWithTokenMotoParams,
+  PayWithTokenOrderParams,
+  PayWithTokenOrderResponse,
+  PayWithTokenParams,
+  PayWithTokenReconciliationParams,
+  PayWithTokenRecurringParams,
+  PayWithTokenResult,
+  RecurringChargeInteractionSource,
   SavedCardToken,
   TokenAgreementType,
   TokenCardExpiry,
+  TokenChargeAssessment,
+  TokenChargeErrorCode,
+  TokenChargeOutcome,
+  TokenChargeOutcomeInput,
   TokenLocalizedMessage,
   TokensResource,
 } from './types';
-export { CARD_BRANDS } from './types';
+export {
+  CARD_BRANDS,
+  RECURRING_INTERACTION_SOURCES,
+  TOKEN_CHARGE_ERROR_CODES,
+  TOKEN_CHARGE_OUTCOMES,
+} from './types';
 
 /**
  * Internal factory constructing the frozen `TokensResource` bound to a single
@@ -41,6 +68,7 @@ export function createTokensResource(
 ): TokensResource {
   const customerOps = createCustomerTokenOps(http, credentials);
   const merchantOps = createMerchantTokenOps(http);
+  const payOp = createPayWithTokenOp(http, credentials);
 
   return Object.freeze<TokensResource>({
     listByCustomer: customerOps.listByCustomer,
@@ -50,5 +78,8 @@ export function createTokensResource(
     list: merchantOps.list,
     export: merchantOps.export,
     delete: merchantOps.delete,
+    charge: payOp.charge,
+    getChargeOutcome: getTokenChargeOutcome,
+    isMeezaNotAllowed,
   });
 }

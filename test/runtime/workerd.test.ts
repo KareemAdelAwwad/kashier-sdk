@@ -51,9 +51,16 @@ describe('Cloudflare Workers (workerd) runtime smoke suite', () => {
     const workerScript = `
 import {
   Kashier,
+  CARD_BRANDS,
+  RECURRING_INTERACTION_SOURCES,
+  TOKEN_CHARGE_ERROR_CODES,
+  TOKEN_CHARGE_OUTCOMES,
   createOrderHash,
+  createTokenizationHash,
   getReconciliationStatus,
+  getTokenChargeOutcome,
   hmacSha256Hex,
+  isMeezaNotAllowed,
   isSafeToRetry,
   ORDER_MUTATION_OPERATIONS,
   verifyHmacSha256Hex,
@@ -903,6 +910,297 @@ export default {
       });
     }
 
+    if (url.pathname === '/smoke-tokens') {
+      const seenTokenRequests = [];
+      const rawPan = '4111111111111111';
+      const rawCvv = '8492';
+      const paymentApiKey = 'workerd_tokens_pay_key_555';
+
+      const tokensFetch = async (input, init) => {
+        const reqUrl = String(input);
+        const h = init.headers;
+        seenTokenRequests.push({
+          method: init.method ?? 'GET',
+          url: reqUrl,
+          auth: h.get('authorization') ?? '',
+          kashierHash: h.get('kashier-hash') ?? '',
+          hasIdempotencyKey: h.has('idempotency-key'),
+        });
+
+        if (init.method === 'GET' && reqUrl.includes('/v3/cards/customer')) {
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              response: {
+                paymentMethods: [
+                  { type: 'CARD', card: { cardToken: 'tok_wrk_1', cardBrand: 'Visa' } },
+                ],
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'GET' && reqUrl.includes('/v3/cards/tokens/tok_wrk_1')) {
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              response: {
+                paymentMethod: { type: 'CARD', card: { cardToken: 'tok_wrk_1', number: '411111******1111' } },
+              },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'DELETE' && reqUrl.includes('/v3/cards/tokens/tok_wrk_1')) {
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              response: { token: 'tok_wrk_1', merchantId: 'mid-workerd-tok', customerReference: 'CUST-WRK-1' },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'POST' && reqUrl.endsWith('/v3/cards/tokens')) {
+          return new Response(
+            JSON.stringify({
+              messages: { en: 'Rejected card ' + rawPan },
+              card: { number: rawPan, securityCode: rawCvv },
+            }),
+            { status: 400, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'GET' && reqUrl.includes('/v3/payment/tokenization/tokens/export')) {
+          const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x2a]);
+          return new Response(bytes, {
+            status: 200,
+            headers: {
+              'content-type': 'application/octet-stream',
+              'content-disposition': 'attachment; filename="tokens.xlsx"',
+            },
+          });
+        }
+        if (init.method === 'GET' && reqUrl.includes('/v3/payment/tokenization/tokens')) {
+          return new Response(
+            JSON.stringify({
+              message: 'Success',
+              data: [{ token: 'tok_wrk_1', agreementId: 'AGR-WRK-1', agreementExpiry: 'N/A' }],
+              pagination: { total: 1, page: 1, limit: 10, pages: 1 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'DELETE' && reqUrl.includes('/v3/payment/tokenization/tokens/tok_wrk_1')) {
+          return new Response(
+            JSON.stringify({ status: 'SUCCESS', message: 'Deleted' }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'POST' && reqUrl.endsWith('/v3/orders')) {
+          const parsedBody = JSON.parse(init.body);
+          if (parsedBody.interactionSource === 'ECOMMERCE') {
+            return new Response(
+              JSON.stringify({
+                status: 'SUCCESS',
+                response: {
+                  status: 'AUTHENTICATION_INITIATED',
+                  transactionResponseCode: 'AUTHENTICATION_IN_PROGRESS',
+                  authentication: { redirectUrl: 'https://acs.example.com/wrk-3ds' },
+                },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          if (parsedBody.order?.reference === 'ORD-WRK-MEEZA') {
+            return new Response(
+              JSON.stringify({
+                status: 'FAILURE',
+                messages: { en: 'MEEZA_NOT_ALLOWED' },
+                response: { status: 'FAILED', result: 'FAILURE', transactionResponseCode: 'MEEZA_NOT_ALLOWED' },
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            );
+          }
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              response: { status: 'CAPTURED', result: 'SUCCESS', transactionResponseCode: '00' },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'POST' && reqUrl.endsWith('/v3/payment/sessions')) {
+          return new Response(
+            JSON.stringify({
+              _id: 'sess-rec-wrk-1',
+              sessionUrl: 'https://payments.kashier.io/session/sess-rec-wrk-1?mode=test',
+              status: 'CREATED',
+              merchantId: 'mid-workerd-tok',
+              expireAt: '2026-12-31T00:00:00.000Z',
+              failureAttempts: 0,
+              capturedAmount: 0,
+              refundedAmount: 0,
+              paymentParams: {
+                amount: 100,
+                currency: 'EGP',
+                order: 'ORD-REC-SESS-1',
+                merchantRedirect: 'https://merchant.example.com/cb',
+              },
+              history: [],
+              webhookNotifications: [],
+              createdAt: '2026-12-01T00:00:00.000Z',
+              updatedAt: '2026-12-01T00:00:00.000Z',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response('{}', { status: 404 });
+      };
+
+      const client = new Kashier({
+        merchantId: 'mid-workerd-tok',
+        secretKey: 'ksk_test_workerd_tokens_secret',
+        paymentApiKey,
+        mode: 'test',
+        fetch: tokensFetch,
+      });
+
+      const custList = await client.tokens.listByCustomer('CUST-WRK-1');
+      const custGet = await client.tokens.get('tok_wrk_1', { customerReference: 'CUST-WRK-1' });
+      const custDel = await client.tokens.deleteByCustomer('tok_wrk_1', 'CUST-WRK-1');
+
+      let createRedactedOk = false;
+      try {
+        await client.tokens.create({
+          customerReference: 'CUST-WRK-1',
+          card: {
+            number: rawPan,
+            expiry: { month: '12', year: '2029' },
+            securityCode: rawCvv,
+          },
+        });
+      } catch (err) {
+        const serialized = JSON.stringify(err.toJSON());
+        createRedactedOk =
+          err instanceof KashierApiError &&
+          !err.message.includes(rawPan) &&
+          !serialized.includes(rawPan) &&
+          !serialized.includes(rawCvv);
+      }
+
+      const merchantList = await client.tokens.list({ page: 1, limit: 10, sortType: -1 });
+      const exported = await client.tokens.export();
+      const merchantDel = await client.tokens.delete('tok_wrk_1');
+
+      const citRes = await client.tokens.charge({
+        interactionSource: 'ECOMMERCE',
+        cardToken: 'tok_wrk_1',
+        securityCode: '734',
+        order: { reference: 'ORD-WRK-CIT', amount: '20.00', currency: 'EGP' },
+        customer: { reference: 'CUST-WRK-1' },
+      });
+      const mitRes = await client.tokens.charge({
+        interactionSource: 'CONTAUTH',
+        cardToken: 'tok_wrk_1',
+        agreement: { id: 'AGR-WRK-1' },
+        order: { reference: 'ORD-WRK-MIT', amount: '50', currency: 'EGP' },
+        customer: { reference: 'CUST-WRK-1' },
+      });
+      const meezaRes = await client.tokens.charge({
+        interactionSource: 'CONTAUTH',
+        cardToken: 'tok_wrk_meeza',
+        agreement: { id: 'AGR-WRK-1' },
+        order: { reference: 'ORD-WRK-MEEZA', amount: '50', currency: 'EGP' },
+        customer: { reference: 'CUST-WRK-1' },
+      });
+
+      const citOutcome = getTokenChargeOutcome(citRes);
+      const mitOutcome = client.tokens.getChargeOutcome(mitRes);
+      const meezaOutcome = getTokenChargeOutcome(meezaRes);
+
+      const recSession = await client.sessions.create({
+        amount: '100',
+        currency: 'EGP',
+        order: 'ORD-REC-SESS-1',
+        expireAt: '2026-12-31T00:00:00.000Z',
+        merchantRedirect: 'https://merchant.example.com/cb',
+        saveCard: 'forced',
+        interactionSource: 'RECURRING',
+        agreement: {
+          type: 'RECURRING',
+          paymentFrequency: 'MONTHLY',
+          amountVariability: 'FIXED',
+        },
+        customer: { reference: 'CUST-WRK-1', email: 'rec@example.com' },
+      });
+
+      let missingCustomerRefGuardOk = false;
+      try {
+        await client.sessions.create({
+          amount: '100',
+          currency: 'EGP',
+          order: 'ORD-REC-BAD',
+          expireAt: '2026-12-31T00:00:00.000Z',
+          merchantRedirect: 'https://merchant.example.com/cb',
+          saveCard: 'forced',
+          customer: { email: 'no-ref@example.com' },
+        });
+      } catch (err) {
+        missingCustomerRefGuardOk = err instanceof KashierConfigError;
+      }
+
+      const expectedTokenHash = await createTokenizationHash(
+        { merchantId: 'mid-workerd-tok', customerReference: 'CUST-WRK-1' },
+        paymentApiKey,
+      );
+      const expectedCitOrderHash = await createOrderHash(
+        {
+          merchantId: 'mid-workerd-tok',
+          orderReference: 'ORD-WRK-CIT',
+          amount: '20.00',
+          currency: 'EGP',
+          customerReference: 'CUST-WRK-1',
+        },
+        paymentApiKey,
+      );
+
+      return Response.json({
+        frozen: Object.isFrozen(client.tokens),
+        methodCount: Object.keys(client.tokens).length,
+        constantsOk:
+          CARD_BRANDS.includes('MEEZA') &&
+          RECURRING_INTERACTION_SOURCES.includes('CONTAUTH') &&
+          TOKEN_CHARGE_ERROR_CODES.MEEZA_NOT_ALLOWED === 'MEEZA_NOT_ALLOWED' &&
+          TOKEN_CHARGE_OUTCOMES.includes('authentication_required'),
+        webhooksSubpathIsolated:
+          Object.keys(webhooksSubpath).length === 15 &&
+          !('getTokenChargeOutcome' in webhooksSubpath) &&
+          !('isMeezaNotAllowed' in webhooksSubpath),
+        custListCount: custList.response?.paymentMethods?.length ?? 0,
+        custGetToken: custGet.response?.paymentMethod?.card?.cardToken,
+        custDelStatus: custDel.status,
+        createRedactedOk,
+        merchantListCount: merchantList.data?.length ?? 0,
+        exportIsUint8Array: exported.data instanceof Uint8Array,
+        exportBytes: Array.from(exported.data),
+        exportContentType: exported.contentType,
+        exportContentDisposition: exported.contentDisposition,
+        merchantDelStatus: merchantDel.status,
+        citOutcome: citOutcome.outcome,
+        citRequires3DS: citOutcome.requires3DS,
+        citRedirectUrl: citOutcome.redirectUrl,
+        mitOutcome: mitOutcome.outcome,
+        mitIsCaptured: mitOutcome.isCaptured,
+        meezaOutcome: meezaOutcome.outcome,
+        meezaFlagRoot: isMeezaNotAllowed(meezaRes),
+        meezaFlagBound: client.tokens.isMeezaNotAllowed(meezaRes),
+        recSessionId: recSession._id,
+        missingCustomerRefGuardOk,
+        expectedTokenHash,
+        expectedCitOrderHash,
+        seenTokenRequests,
+      });
+    }
+
     return new Response('Not Found', { status: 404 });
   },
 };
@@ -1322,5 +1620,78 @@ export default {
         hasIdempotencyKey: false,
       },
     ]);
+  });
+
+  it('executes client.tokens (customer, merchant, binary Uint8Array export, CIT/MIT charge, outcomes, redaction) and recurring sessions inside workerd', async () => {
+    const res = await mf.dispatchFetch('http://localhost/smoke-tokens');
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as {
+      frozen: boolean;
+      methodCount: number;
+      constantsOk: boolean;
+      webhooksSubpathIsolated: boolean;
+      custListCount: number;
+      custGetToken: string;
+      custDelStatus: string;
+      createRedactedOk: boolean;
+      merchantListCount: number;
+      exportIsUint8Array: boolean;
+      exportBytes: number[];
+      exportContentType: string;
+      exportContentDisposition: string;
+      merchantDelStatus: string;
+      citOutcome: string;
+      citRequires3DS: boolean;
+      citRedirectUrl: string;
+      mitOutcome: string;
+      mitIsCaptured: boolean;
+      meezaOutcome: string;
+      meezaFlagRoot: boolean;
+      meezaFlagBound: boolean;
+      recSessionId: string;
+      missingCustomerRefGuardOk: boolean;
+      expectedTokenHash: string;
+      expectedCitOrderHash: string;
+      seenTokenRequests: Array<{
+        method: string;
+        url: string;
+        auth: string;
+        kashierHash: string;
+        hasIdempotencyKey: boolean;
+      }>;
+    };
+
+    expect(data.frozen).toBe(true);
+    expect(data.methodCount).toBe(10);
+    expect(data.constantsOk).toBe(true);
+    expect(data.webhooksSubpathIsolated).toBe(true);
+    expect(data.custListCount).toBe(1);
+    expect(data.custGetToken).toBe('tok_wrk_1');
+    expect(data.custDelStatus).toBe('SUCCESS');
+    expect(data.createRedactedOk).toBe(true);
+    expect(data.merchantListCount).toBe(1);
+    expect(data.exportIsUint8Array).toBe(true);
+    expect(data.exportBytes).toEqual([0x50, 0x4b, 0x03, 0x04, 0x2a]);
+    expect(data.exportContentType).toBe('application/octet-stream');
+    expect(data.exportContentDisposition).toBe('attachment; filename="tokens.xlsx"');
+    expect(data.merchantDelStatus).toBe('SUCCESS');
+    expect(data.citOutcome).toBe('authentication_required');
+    expect(data.citRequires3DS).toBe(true);
+    expect(data.citRedirectUrl).toBe('https://acs.example.com/wrk-3ds');
+    expect(data.mitOutcome).toBe('captured');
+    expect(data.mitIsCaptured).toBe(true);
+    expect(data.meezaOutcome).toBe('declined');
+    expect(data.meezaFlagRoot).toBe(true);
+    expect(data.meezaFlagBound).toBe(true);
+    expect(data.recSessionId).toBe('sess-rec-wrk-1');
+    expect(data.missingCustomerRefGuardOk).toBe(true);
+
+    expect(data.seenTokenRequests.every((r) => !r.hasIdempotencyKey)).toBe(true);
+    expect(data.seenTokenRequests[0]?.kashierHash).toBe(data.expectedTokenHash);
+    expect(data.seenTokenRequests[0]?.auth).toBe('');
+    expect(data.seenTokenRequests[7]?.url).toBe('https://test-fep.kashier.io/v3/orders');
+    expect(data.seenTokenRequests[7]?.kashierHash).toBe(data.expectedCitOrderHash);
+    expect(data.seenTokenRequests[7]?.auth).toBe('');
   });
 });

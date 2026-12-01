@@ -154,11 +154,14 @@ describe('Kashier client instantiation and isolation', () => {
     ]);
     expect(Object.isFrozen(client.tokens)).toBe(true);
     expect(Object.keys(client.tokens).sort()).toEqual([
+      'charge',
       'create',
       'delete',
       'deleteByCustomer',
       'export',
       'get',
+      'getChargeOutcome',
+      'isMeezaNotAllowed',
       'list',
       'listByCustomer',
     ]);
@@ -548,16 +551,21 @@ describe('Kashier client instantiation and isolation', () => {
       'RECONCILED_ORDER_STATUSES',
       'RECONCILED_TRANSACTION_STATUSES',
       'RECONCILIATION_STATUSES',
+      'RECURRING_INTERACTION_SOURCES',
       'REDIRECT_SIGNATURE_FIELDS',
       'SESSION_STATUSES',
+      'TOKEN_CHARGE_ERROR_CODES',
+      'TOKEN_CHARGE_OUTCOMES',
       'WEBHOOK_SUBSCRIBABLE_EVENTS',
       'create3dsResumeHash',
       'createOrderHash',
       'createTokenizationHash',
       'getPayoutFinalityStatus',
       'getReconciliationStatus',
+      'getTokenChargeOutcome',
       'hmacSha256Hex',
       'isKashierIframeMessage',
+      'isMeezaNotAllowed',
       'isNotApplicableSentinel',
       'isPayoutFinal',
       'isSafeToRetry',
@@ -572,12 +580,15 @@ describe('Kashier client instantiation and isolation', () => {
       'verifyRedirectSignature',
       'verifyWebhook',
     ];
-    expect(expectedExports).toHaveLength(45);
+    expect(expectedExports).toHaveLength(50);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);
     expect('createSessionsResource' in sdk).toBe(false);
     expect('createTokensResource' in sdk).toBe(false);
+    expect('createCustomerTokenOps' in sdk).toBe(false);
+    expect('createMerchantTokenOps' in sdk).toBe(false);
+    expect('createPayWithTokenOp' in sdk).toBe(false);
     expect('createWebhooksResource' in sdk).toBe(false);
     expect('HttpClient' in sdk).toBe(false);
     expect('MerchantCredentials' in sdk).toBe(false);

@@ -1,6 +1,11 @@
 import { isPlainRecord, KashierConfigError } from '../../core/errors';
 import type { ListMerchantTokensParams } from './types';
 
+export {
+  type SerializedPayWithTokenRequest,
+  serializePayWithTokenRequest,
+} from './pay-validation';
+
 const PAN_DIGITS_REGEX = /^\d{13,19}$/;
 const EXPIRY_MONTH_REGEX = /^(0[1-9]|1[0-2])$/;
 const EXPIRY_YEAR_REGEX = /^\d{2}(\d{2})?$/;

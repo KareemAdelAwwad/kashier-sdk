@@ -1,35 +1,44 @@
 import type { RequestOptions } from '../../core/types';
+import type {
+  CardBrand,
+  PayWithTokenParams,
+  PayWithTokenResult,
+  TokenCardExpiry,
+  TokenChargeAssessment,
+  TokenChargeOutcomeInput,
+  TokenLocalizedMessage,
+} from './pay-types';
 
-/**
- * Known card brands returned by Kashier tokenization and payment APIs.
- *
- * @remarks
- * Meeza is identified post-payment via `cardBrand: 'MEEZA'` and is never passed
- * as `paymentMethod.type`.
- */
-export const CARD_BRANDS = Object.freeze(['Visa', 'Mastercard', 'MEEZA'] as const);
-
-/**
- * Card brand identifier, widened with `(string & {})` for forward compatibility.
- */
-export type CardBrand = (typeof CARD_BRANDS)[number] | (string & {});
-
-/**
- * Bilingual localized message envelope returned by Kashier tokenization endpoints.
- */
-export interface TokenLocalizedMessage {
-  readonly en?: string | undefined;
-  readonly ar?: string | undefined;
-  readonly [key: string]: unknown;
-}
-
-/**
- * Card expiration month (`'01'`–`'12'`) and two- or four-digit year.
- */
-export interface TokenCardExpiry {
-  readonly month: string;
-  readonly year: string;
-}
+export type {
+  CardBrand,
+  PayWithTokenAuthentication,
+  PayWithTokenBaseParams,
+  PayWithTokenCardSummary,
+  PayWithTokenCitParams,
+  PayWithTokenConnectedAccount,
+  PayWithTokenCustomerParams,
+  PayWithTokenInstallments,
+  PayWithTokenMotoParams,
+  PayWithTokenOrderParams,
+  PayWithTokenOrderResponse,
+  PayWithTokenParams,
+  PayWithTokenReconciliationParams,
+  PayWithTokenRecurringParams,
+  PayWithTokenResult,
+  RecurringChargeInteractionSource,
+  TokenCardExpiry,
+  TokenChargeAssessment,
+  TokenChargeErrorCode,
+  TokenChargeOutcome,
+  TokenChargeOutcomeInput,
+  TokenLocalizedMessage,
+} from './pay-types';
+export {
+  CARD_BRANDS,
+  RECURRING_INTERACTION_SOURCES,
+  TOKEN_CHARGE_ERROR_CODES,
+  TOKEN_CHARGE_OUTCOMES,
+} from './pay-types';
 
 /**
  * Billing agreement type associated with a saved card token.
@@ -322,4 +331,32 @@ export interface TokensResource {
     token: string,
     options?: RequestOptions,
   ) => Promise<DeleteMerchantTokenResponse>;
+
+  /**
+   * Charges a vaulted card token (`POST fep/v3/orders`) using `Kashier-Hash` order signing
+   * with strict CIT (`ECOMMERCE`) vs. MIT (`MOTO` | `CONTAUTH` | `RECURRING`) invariants
+   * and `0` default retries (`AD-32`).
+   *
+   * @remarks
+   * HTTP `200` business declines (e.g. `MEEZA_NOT_ALLOWED`) and 3DS challenges
+   * (`AUTHENTICATION_INITIATED`) are returned directly without throwing (`AD-5`).
+   */
+  readonly charge: (
+    params: PayWithTokenParams,
+    options?: RequestOptions,
+  ) => Promise<PayWithTokenResult>;
+
+  /**
+   * Pure synchronous fail-closed classifier for `PayWithTokenResult` payloads and
+   * caught `KashierApiError` instances (`AD-33`). Never throws.
+   */
+  readonly getChargeOutcome: (
+    input: PayWithTokenResult | TokenChargeOutcomeInput,
+  ) => TokenChargeAssessment;
+
+  /**
+   * Pure synchronous fail-closed guard detecting `MEEZA_NOT_ALLOWED` across HTTP `200`
+   * `PayWithTokenResult` payloads and caught `KashierApiError` instances (`AD-33`). Never throws.
+   */
+  readonly isMeezaNotAllowed: (input: unknown) => boolean;
 }

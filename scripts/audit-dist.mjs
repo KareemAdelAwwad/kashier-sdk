@@ -23,7 +23,8 @@ const BUILTIN_SET = new Set(
 
 const WEBHOOKS_FORBIDDEN_STRING_MARKERS = [
   { label: '/v3/payment/ endpoint', regex: /\/v3\/payment\// },
-  { label: '/v3/orders/ endpoint', regex: /\/v3\/orders\// },
+  { label: '/v3/cards/ endpoint', regex: /\/v3\/cards\// },
+  { label: '/v3/orders endpoint', regex: /\/v3\/orders\b/ },
   { label: '/v2/aggregator/ endpoint', regex: /\/v2\/aggregator\// },
   { label: '/v2/webhooks endpoint', regex: /\/v2\/webhooks\b/ },
   { label: 'test-api.kashier.io host', regex: /test-api\.kashier\.io/ },
@@ -32,7 +33,8 @@ const WEBHOOKS_FORBIDDEN_STRING_MARKERS = [
   { label: 'fep.kashier.io host', regex: /\bfep\.kashier\.io/ },
 ];
 
-const FORBIDDEN_HTTP_IDENTIFIER_REGEX = /^(?:HttpClient|createWebhooksResource)[\w$]*$/;
+const FORBIDDEN_HTTP_IDENTIFIER_REGEX =
+  /^(?:HttpClient|createSessionsResource|createOrdersResource|createTokensResource|createWebhooksResource)[\w$]*$/;
 const KASHIER_CLASS_IDENTIFIER_REGEX = /^Kashier(?:\$\d+|\d+)?$/;
 const GLOBAL_OBJECT_NAMES = new Set(['globalThis', 'global', 'window', 'self']);
 

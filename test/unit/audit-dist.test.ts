@@ -194,5 +194,56 @@ describe('scripts/audit-dist.mjs AST analyzer and dist verifier', () => {
     } finally {
       fs.rmSync(e05LeakDir, { recursive: true, force: true });
     }
+
+    // 6. E06 route/factory markers (7 path regexes + 3 resource factory names) fail in dist/webhooks.*
+    const e06PathProbes: Array<{ sample: string; expectedLabel: string }> = [
+      { sample: '/v2/payment-link', expectedLabel: '/v2/payment-link endpoint' },
+      { sample: '/v2/customers/C-123', expectedLabel: '/v2/customers endpoint' },
+      { sample: '/v2/constants/banks', expectedLabel: '/v2/constants/ endpoint' },
+      { sample: '/v2/payment-fees/calculate', expectedLabel: '/v2/payment-fees/ endpoint' },
+      { sample: '/v2/discounts', expectedLabel: '/v2/discounts endpoint' },
+      { sample: '/v3/payment/exchange-rate', expectedLabel: '/v3/payment/exchange-rate endpoint' },
+      { sample: '/merchant/installments/plans', expectedLabel: '/merchant/installments/ endpoint' },
+    ];
+
+    for (const { sample, expectedLabel } of e06PathProbes) {
+      const leakDir = writeTempDist({
+        'webhooks.mjs': 'export { verify } from "./webhooks-e06-path.mjs";\n',
+        'webhooks-e06-path.mjs': `export const verify = () => "${sample}";\n`,
+      });
+      try {
+        const res = auditDist(leakDir);
+        expect(res.ok, `Expected auditDist to reject ${sample}`).toBe(false);
+        expect(
+          res.errors.some((e: string) => e.includes(expectedLabel)),
+          `Expected error mentioning "${expectedLabel}" for ${sample}`,
+        ).toBe(true);
+      } finally {
+        fs.rmSync(leakDir, { recursive: true, force: true });
+      }
+    }
+
+    const e06FactoryProbes = [
+      'createPaymentLinksResource',
+      'createCustomersResource$1',
+      'createReferenceResource2',
+    ];
+
+    for (const factoryName of e06FactoryProbes) {
+      const leakDir = writeTempDist({
+        'webhooks.cjs': 'module.exports = require("./webhooks-e06-factory.cjs");\n',
+        'webhooks-e06-factory.cjs': `const res = ${factoryName}(); exports.verify = () => res;\n`,
+      });
+      try {
+        const res = auditDist(leakDir);
+        expect(res.ok, `Expected auditDist to reject ${factoryName}`).toBe(false);
+        expect(
+          res.errors.some((e: string) => e.includes(factoryName)),
+          `Expected error mentioning "${factoryName}"`,
+        ).toBe(true);
+      } finally {
+        fs.rmSync(leakDir, { recursive: true, force: true });
+      }
+    }
   });
 });

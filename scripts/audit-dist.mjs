@@ -27,6 +27,13 @@ const WEBHOOKS_FORBIDDEN_STRING_MARKERS = [
   { label: '/v3/orders endpoint', regex: /\/v3\/orders\b/ },
   { label: '/v2/aggregator/ endpoint', regex: /\/v2\/aggregator\// },
   { label: '/v2/webhooks endpoint', regex: /\/v2\/webhooks\b/ },
+  { label: '/v2/payment-link endpoint', regex: /\/v2\/payment-link\b/ },
+  { label: '/v2/customers endpoint', regex: /\/v2\/customers\b/ },
+  { label: '/v2/constants/ endpoint', regex: /\/v2\/constants\// },
+  { label: '/v2/payment-fees/ endpoint', regex: /\/v2\/payment-fees\// },
+  { label: '/v2/discounts endpoint', regex: /\/v2\/discounts\b/ },
+  { label: '/v3/payment/exchange-rate endpoint', regex: /\/v3\/payment\/exchange-rate\b/ },
+  { label: '/merchant/installments/ endpoint', regex: /\/merchant\/installments\// },
   { label: 'test-api.kashier.io host', regex: /test-api\.kashier\.io/ },
   { label: 'test-fep.kashier.io host', regex: /test-fep\.kashier\.io/ },
   { label: 'api.kashier.io host', regex: /\bapi\.kashier\.io/ },
@@ -34,7 +41,7 @@ const WEBHOOKS_FORBIDDEN_STRING_MARKERS = [
 ];
 
 const FORBIDDEN_HTTP_IDENTIFIER_REGEX =
-  /^(?:HttpClient|createSessionsResource|createOrdersResource|createTokensResource|createCustomerTokenOps|createMerchantTokenOps|createPayWithTokenOp|createWebhooksResource)[\w$]*$/;
+  /^(?:HttpClient|createSessionsResource|createOrdersResource|createTokensResource|createCustomerTokenOps|createMerchantTokenOps|createPayWithTokenOp|createWebhooksResource|createPaymentLinksResource|createCustomersResource|createReferenceResource)[\w$]*$/;
 const KASHIER_CLASS_IDENTIFIER_REGEX = /^Kashier(?:\$\d+|\d+)?$/;
 const GLOBAL_OBJECT_NAMES = new Set(['globalThis', 'global', 'window', 'self']);
 

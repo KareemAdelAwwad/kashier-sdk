@@ -120,6 +120,7 @@ describe('Kashier client instantiation and isolation', () => {
       'mode',
       'orders',
       'paymentLinks',
+      'reference',
       'sessions',
       'tokens',
       'webhooks',
@@ -131,6 +132,7 @@ describe('Kashier client instantiation and isolation', () => {
       'mode',
       'orders',
       'paymentLinks',
+      'reference',
       'sessions',
       'tokens',
       'webhooks',
@@ -160,6 +162,21 @@ describe('Kashier client instantiation and isolation', () => {
       'reshare',
       'share',
       'update',
+    ]);
+    expect(Object.isFrozen(client.reference)).toBe(true);
+    expect(Object.keys(client.reference).sort()).toEqual([
+      'calculateFees',
+      'getExchangeRate',
+      'getInstallmentBanks',
+      'getInstallmentPlans',
+      'getMinimumInstallmentAmount',
+      'getPaymentMethodDefinitions',
+      'listBanks',
+      'listCities',
+      'listCountries',
+      'listDiscounts',
+      'listIndustries',
+      'normalizeInstallmentBank',
     ]);
     expect(Object.isFrozen(client.sessions)).toBe(true);
     expect(Object.keys(client.sessions).sort()).toEqual([
@@ -220,6 +237,7 @@ describe('Kashier client instantiation and isolation', () => {
     const inspected = inspect(client, { depth: 5, showHidden: true });
     const inspectedCustomers = inspect(client.customers, { depth: 5, showHidden: true });
     const inspectedPaymentLinks = inspect(client.paymentLinks, { depth: 5, showHidden: true });
+    const inspectedReference = inspect(client.reference, { depth: 5, showHidden: true });
     const inspectedSessions = inspect(client.sessions, { depth: 5, showHidden: true });
     const inspectedOrders = inspect(client.orders, { depth: 5, showHidden: true });
     const inspectedTokens = inspect(client.tokens, { depth: 5, showHidden: true });
@@ -230,6 +248,7 @@ describe('Kashier client instantiation and isolation', () => {
       expect(inspected).not.toContain(secret);
       expect(inspectedCustomers).not.toContain(secret);
       expect(inspectedPaymentLinks).not.toContain(secret);
+      expect(inspectedReference).not.toContain(secret);
       expect(inspectedSessions).not.toContain(secret);
       expect(inspectedOrders).not.toContain(secret);
       expect(inspectedTokens).not.toContain(secret);
@@ -566,6 +585,7 @@ describe('Kashier client instantiation and isolation', () => {
       'CARD_BRANDS',
       'CUSTOMER_COMMUNICATION_CHANNELS',
       'DEFAULT_REQUIRED_PAYMENT_SIGNED_FIELDS',
+      'FEE_INTERACTION_SOURCES',
       'KASHIER_CHECKOUT_ORIGIN',
       'Kashier',
       'KashierApiError',
@@ -600,6 +620,7 @@ describe('Kashier client instantiation and isolation', () => {
       'create3dsResumeHash',
       'createOrderHash',
       'createTokenizationHash',
+      'getMinimumInstallmentAmount',
       'getPayoutFinalityStatus',
       'getReconciliationStatus',
       'getTokenChargeOutcome',
@@ -609,6 +630,7 @@ describe('Kashier client instantiation and isolation', () => {
       'isNotApplicableSentinel',
       'isPayoutFinal',
       'isSafeToRetry',
+      'normalizeInstallmentBank',
       'normalizeSentinel',
       'parsePaymentWebhook',
       'parsePayoutWebhook',
@@ -620,11 +642,12 @@ describe('Kashier client instantiation and isolation', () => {
       'verifyRedirectSignature',
       'verifyWebhook',
     ];
-    expect(expectedExports).toHaveLength(56);
+    expect(expectedExports).toHaveLength(59);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
     expect('createCustomersResource' in sdk).toBe(false);
     expect('createPaymentLinksResource' in sdk).toBe(false);
+    expect('createReferenceResource' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);
     expect('createSessionsResource' in sdk).toBe(false);
     expect('createTokensResource' in sdk).toBe(false);

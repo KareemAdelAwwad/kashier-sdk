@@ -52,16 +52,21 @@ describe('Cloudflare Workers (workerd) runtime smoke suite', () => {
 import {
   Kashier,
   CARD_BRANDS,
+  CUSTOMER_COMMUNICATION_CHANNELS,
+  FEE_INTERACTION_SOURCES,
+  PAYMENT_LINK_TYPES,
   RECURRING_INTERACTION_SOURCES,
   TOKEN_CHARGE_ERROR_CODES,
   TOKEN_CHARGE_OUTCOMES,
   createOrderHash,
   createTokenizationHash,
+  getMinimumInstallmentAmount,
   getReconciliationStatus,
   getTokenChargeOutcome,
   hmacSha256Hex,
   isMeezaNotAllowed,
   isSafeToRetry,
+  normalizeInstallmentBank,
   ORDER_MUTATION_OPERATIONS,
   verifyHmacSha256Hex,
   verifyRedirectSignature,
@@ -1201,6 +1206,223 @@ export default {
       });
     }
 
+    if (url.pathname === '/smoke-e06') {
+      const seenE06Requests = [];
+      const e06Fetch = async (input, init) => {
+        const reqUrl = String(input);
+        const h = init.headers;
+        seenE06Requests.push({
+          method: init.method ?? 'GET',
+          url: reqUrl,
+          auth: h.get('authorization') ?? '',
+          apiKey: h.get('api-key') ?? '',
+          kashierHash: h.get('kashier-hash') ?? '',
+          hasIdempotencyKey: h.has('idempotency-key'),
+        });
+
+        if (init.method === 'POST' && reqUrl.endsWith('/v2/customers')) {
+          return new Response(
+            JSON.stringify({
+              body: {
+                _id: 'cust_wrk_1',
+                customerId: 'C-WRK-100',
+                name: 'Worker Customer',
+                preferredCommunicationChannel: 'email',
+              },
+              message: 'success',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'GET' && reqUrl.includes('/v2/customers')) {
+          return new Response(
+            JSON.stringify({
+              body: {
+                customers: [{ _id: 'cust_wrk_1', customerId: 'C-WRK-100', name: 'Worker Customer' }],
+                totalCustomers: 1,
+                page: 1,
+                limit: 10,
+              },
+              message: 'success',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'POST' && reqUrl.endsWith('/v2/payment-link')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                _id: 'pl_wrk_1',
+                paymentLinkId: 'PL-WRK-1',
+                totalAmount: 200,
+                currency: 'EGP',
+                state: 'submitted',
+                paymentType: 'simple',
+              },
+              message: 'success',
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (init.method === 'GET' && reqUrl.endsWith('/v2/payment-link/PL-WRK-1')) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                _id: 'pl_wrk_1',
+                paymentLinkId: 'PL-WRK-1',
+                totalAmount: 200,
+                currency: 'EGP',
+              },
+              exchangeRateServiceAvailable: true,
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.endsWith('/v2/constants/banks')) {
+          return new Response(
+            JSON.stringify({
+              short: [{ code: 'CIB', name: 'CIB' }],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.includes('/v2/payment-fees/calculate')) {
+          return new Response(
+            JSON.stringify({ amount: 100, fees: 2.5, totalAmount: 102.5 }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.includes('/v3/payment/exchange-rate')) {
+          return new Response(
+            JSON.stringify({
+              success: true,
+              timestamp: 1733068800,
+              base: 'USD',
+              date: '2026-12-01',
+              rates: { EGP: 49.5 },
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.includes('/merchant/installments/banks/plans')) {
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              body: [
+                {
+                  fiId: 'FI-CIB',
+                  bankName: 'CIB',
+                  minimunInstallmentAmount: 500,
+                  banknSystemID: 'SYS-CIB-WRK',
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        if (reqUrl.includes('/merchant/installments/plans')) {
+          return new Response(
+            JSON.stringify({
+              status: 'SUCCESS',
+              body: [
+                {
+                  fiId: 'FI-CIB',
+                  bankName: 'CIB',
+                  'Minimum installment amount': 500,
+                  plans: [{ 'Merchant Plan ID': 'PLAN-WRK-6M' }],
+                },
+              ],
+            }),
+            { status: 200, headers: { 'content-type': 'application/json' } },
+          );
+        }
+        return new Response(JSON.stringify({ unexpected: reqUrl }), { status: 500 });
+      };
+
+      const client = new Kashier({
+        merchantId: 'mid-workerd-e06',
+        secretKey: 'ksk_test_workerd_e06_secret',
+        paymentApiKey: 'workerd_e06_pay_key',
+        mode: 'test',
+        fetch: e06Fetch,
+      });
+
+      const createdCustomer = await client.customers.create({
+        name: 'Worker Customer',
+        preferredCommunicationChannel: 'email',
+      });
+      const listedCustomers = await client.customers.list({ page: 1, limit: 10 });
+
+      const createdLink = await client.paymentLinks.create({
+        totalAmount: 200,
+        currency: 'EGP',
+        description: 'Worker invoice',
+        paymentType: 'simple',
+        state: 'submitted',
+        isManualCapture: false,
+        customer: { name: 'Worker Customer', emailAddress: 'wrk@example.com' },
+      });
+      const fetchedLink = await client.paymentLinks.get('PL-WRK-1');
+
+      const banks = await client.reference.listBanks({
+        headers: { Authorization: 'Bearer spoofed_auth', 'api-key': 'spoofed' },
+      });
+      const fees = await client.reference.calculateFees({
+        amount: 100,
+        interactionSource: 'ECOMMERCE',
+      });
+      const rate = await client.reference.getExchangeRate({ from: 'usd', to: 'egp' });
+      const instBanks = await client.reference.getInstallmentBanks({ amount: 1500 });
+      const instPlans = await client.reference.getInstallmentPlans({
+        amount: 1500,
+        fiId: 'FI-CIB',
+      });
+
+      const rawBank = instBanks.body?.[0];
+      const rawPlanGroup = instPlans.body?.[0];
+      const minStep1Root = getMinimumInstallmentAmount(rawBank);
+      const minStep2Bound = client.reference.getMinimumInstallmentAmount(rawPlanGroup);
+      const normalizedBank = normalizeInstallmentBank(rawBank);
+      const normalizedBankBound = client.reference.normalizeInstallmentBank(rawBank);
+
+      return Response.json({
+        clientKeyCount: Object.keys(client).length,
+        frozenAll:
+          Object.isFrozen(client.customers) &&
+          Object.isFrozen(client.paymentLinks) &&
+          Object.isFrozen(client.reference),
+        referenceMethodCount: Object.keys(client.reference).length,
+        constantsOk:
+          CUSTOMER_COMMUNICATION_CHANNELS.includes('email') &&
+          PAYMENT_LINK_TYPES.includes('simple') &&
+          FEE_INTERACTION_SOURCES.includes('ECOMMERCE'),
+        webhooksSubpathIsolated:
+          Object.keys(webhooksSubpath).length === 15 &&
+          !('FEE_INTERACTION_SOURCES' in webhooksSubpath) &&
+          !('getMinimumInstallmentAmount' in webhooksSubpath) &&
+          !('normalizeInstallmentBank' in webhooksSubpath) &&
+          !('CUSTOMER_COMMUNICATION_CHANNELS' in webhooksSubpath) &&
+          !('PAYMENT_LINK_TYPES' in webhooksSubpath),
+        createdCustomerId: createdCustomer.body.customerId,
+        listedCustomersCount: listedCustomers.body.customers.length,
+        createdLinkId: createdLink.data?.paymentLinkId,
+        fetchedLinkExchangeAvail: fetchedLink.exchangeRateServiceAvailable,
+        banksShortCode: banks.short?.[0]?.code,
+        feesValue: fees.fees,
+        exchangeRateSuccess: rate.success,
+        exchangeRateEgp: rate.rates.EGP,
+        minStep1Root,
+        minStep2Bound,
+        normalizedMin: normalizedBank.minimumInstallmentAmount,
+        normalizedSysId: normalizedBank.bankSystemId,
+        normalizedBoundMatches:
+          normalizedBankBound.minimumInstallmentAmount === normalizedBank.minimumInstallmentAmount &&
+          normalizedBankBound.bankSystemId === normalizedBank.bankSystemId,
+        rawBankUnmutated: !('minimumInstallmentAmount' in rawBank),
+        seenE06Requests,
+      });
+    }
+
     return new Response('Not Found', { status: 404 });
   },
 };
@@ -1693,5 +1915,135 @@ export default {
     expect(data.seenTokenRequests[7]?.url).toBe('https://test-fep.kashier.io/v3/orders');
     expect(data.seenTokenRequests[7]?.kashierHash).toBe(data.expectedCitOrderHash);
     expect(data.seenTokenRequests[7]?.auth).toBe('');
+  });
+
+  it('executes E06 client.customers, client.paymentLinks, and client.reference (auth: none, unwrapped exchange-rate, installment helpers) alongside isolated dist/webhooks.mjs inside workerd', async () => {
+    const res = await mf.dispatchFetch('http://localhost/smoke-e06');
+    expect(res.status).toBe(200);
+
+    const data = (await res.json()) as {
+      clientKeyCount: number;
+      frozenAll: boolean;
+      referenceMethodCount: number;
+      constantsOk: boolean;
+      webhooksSubpathIsolated: boolean;
+      createdCustomerId: string;
+      listedCustomersCount: number;
+      createdLinkId: string;
+      fetchedLinkExchangeAvail: boolean;
+      banksShortCode: string;
+      feesValue: number;
+      exchangeRateSuccess: boolean;
+      exchangeRateEgp: number;
+      minStep1Root: number;
+      minStep2Bound: number;
+      normalizedMin: number;
+      normalizedSysId: string;
+      normalizedBoundMatches: boolean;
+      rawBankUnmutated: boolean;
+      seenE06Requests: Array<{
+        method: string;
+        url: string;
+        auth: string;
+        apiKey: string;
+        kashierHash: string;
+        hasIdempotencyKey: boolean;
+      }>;
+    };
+
+    expect(data.clientKeyCount).toBe(10);
+    expect(data.frozenAll).toBe(true);
+    expect(data.referenceMethodCount).toBe(12);
+    expect(data.constantsOk).toBe(true);
+    expect(data.webhooksSubpathIsolated).toBe(true);
+    expect(data.createdCustomerId).toBe('C-WRK-100');
+    expect(data.listedCustomersCount).toBe(1);
+    expect(data.createdLinkId).toBe('PL-WRK-1');
+    expect(data.fetchedLinkExchangeAvail).toBe(true);
+    expect(data.banksShortCode).toBe('CIB');
+    expect(data.feesValue).toBe(2.5);
+    expect(data.exchangeRateSuccess).toBe(true);
+    expect(data.exchangeRateEgp).toBe(49.5);
+    expect(data.minStep1Root).toBe(500);
+    expect(data.minStep2Bound).toBe(500);
+    expect(data.normalizedMin).toBe(500);
+    expect(data.normalizedSysId).toBe('SYS-CIB-WRK');
+    expect(data.normalizedBoundMatches).toBe(true);
+    expect(data.rawBankUnmutated).toBe(true);
+
+    expect(data.seenE06Requests).toEqual([
+      {
+        method: 'POST',
+        url: 'https://test-api.kashier.io/v2/customers',
+        auth: 'ksk_test_workerd_e06_secret',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/customers?page=1&limit=10',
+        auth: 'ksk_test_workerd_e06_secret',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'POST',
+        url: 'https://test-api.kashier.io/v2/payment-link',
+        auth: 'ksk_test_workerd_e06_secret',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/payment-link/PL-WRK-1',
+        auth: 'ksk_test_workerd_e06_secret',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/constants/banks',
+        auth: '',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v2/payment-fees/calculate?amount=100&interactionSource=ECOMMERCE',
+        auth: 'ksk_test_workerd_e06_secret',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/v3/payment/exchange-rate?from=USD&to=EGP',
+        auth: 'ksk_test_workerd_e06_secret',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/merchant/installments/banks/plans?mid=mid-workerd-e06&amount=1500',
+        auth: '',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+      {
+        method: 'GET',
+        url: 'https://test-api.kashier.io/merchant/installments/plans?mid=mid-workerd-e06&amount=1500&currency=EGP&fiId=FI-CIB',
+        auth: '',
+        apiKey: '',
+        kashierHash: '',
+        hasIdempotencyKey: false,
+      },
+    ]);
   });
 });

@@ -119,6 +119,7 @@ describe('Kashier client instantiation and isolation', () => {
       'merchantId',
       'mode',
       'orders',
+      'paymentLinks',
       'sessions',
       'tokens',
       'webhooks',
@@ -129,6 +130,7 @@ describe('Kashier client instantiation and isolation', () => {
       'merchantId',
       'mode',
       'orders',
+      'paymentLinks',
       'sessions',
       'tokens',
       'webhooks',
@@ -143,6 +145,20 @@ describe('Kashier client instantiation and isolation', () => {
       'list',
       'listAuditLogs',
       'listPaymentLinks',
+      'update',
+    ]);
+    expect(Object.isFrozen(client.paymentLinks)).toBe(true);
+    expect(Object.keys(client.paymentLinks).sort()).toEqual([
+      'create',
+      'createAndShare',
+      'delete',
+      'export',
+      'get',
+      'getStatistics',
+      'list',
+      'listEvents',
+      'reshare',
+      'share',
       'update',
     ]);
     expect(Object.isFrozen(client.sessions)).toBe(true);
@@ -203,6 +219,7 @@ describe('Kashier client instantiation and isolation', () => {
     const serialized = JSON.stringify(client);
     const inspected = inspect(client, { depth: 5, showHidden: true });
     const inspectedCustomers = inspect(client.customers, { depth: 5, showHidden: true });
+    const inspectedPaymentLinks = inspect(client.paymentLinks, { depth: 5, showHidden: true });
     const inspectedSessions = inspect(client.sessions, { depth: 5, showHidden: true });
     const inspectedOrders = inspect(client.orders, { depth: 5, showHidden: true });
     const inspectedTokens = inspect(client.tokens, { depth: 5, showHidden: true });
@@ -212,6 +229,7 @@ describe('Kashier client instantiation and isolation', () => {
       expect(serialized).not.toContain(secret);
       expect(inspected).not.toContain(secret);
       expect(inspectedCustomers).not.toContain(secret);
+      expect(inspectedPaymentLinks).not.toContain(secret);
       expect(inspectedSessions).not.toContain(secret);
       expect(inspectedOrders).not.toContain(secret);
       expect(inspectedTokens).not.toContain(secret);
@@ -563,6 +581,11 @@ describe('Kashier client instantiation and isolation', () => {
       'KashierTimeoutError',
       'KashierValidationError',
       'ORDER_MUTATION_OPERATIONS',
+      'PAYMENT_LINK_SHARE_OPERATIONS',
+      'PAYMENT_LINK_STATES',
+      'PAYMENT_LINK_STATUSES',
+      'PAYMENT_LINK_TYPES',
+      'PAYMENT_LINK_VIRTUAL_CURRENCIES',
       'PAYMENT_WEBHOOK_EVENTS',
       'PAYOUT_WEBHOOK_STATUSES',
       'RECONCILED_ORDER_STATUSES',
@@ -597,10 +620,11 @@ describe('Kashier client instantiation and isolation', () => {
       'verifyRedirectSignature',
       'verifyWebhook',
     ];
-    expect(expectedExports).toHaveLength(51);
+    expect(expectedExports).toHaveLength(56);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
     expect('createCustomersResource' in sdk).toBe(false);
+    expect('createPaymentLinksResource' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);
     expect('createSessionsResource' in sdk).toBe(false);
     expect('createTokensResource' in sdk).toBe(false);

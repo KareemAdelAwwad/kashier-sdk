@@ -10,6 +10,7 @@ import type {
 } from './core/types';
 import { type CustomersResource, createCustomersResource } from './resources/customers';
 import { createOrdersResource, type OrdersResource } from './resources/orders';
+import { createPaymentLinksResource, type PaymentLinksResource } from './resources/payment-links';
 import { createSessionsResource, type SessionsResource } from './resources/sessions';
 import { createTokensResource, type TokensResource } from './resources/tokens';
 import { createWebhooksResource, type WebhooksResource } from './resources/webhooks';
@@ -27,6 +28,7 @@ export class Kashier {
   readonly merchantId: string;
   readonly crypto: KashierBoundCrypto;
   readonly customers: CustomersResource;
+  readonly paymentLinks: PaymentLinksResource;
   readonly sessions: SessionsResource;
   readonly orders: OrdersResource;
   readonly tokens: TokensResource;
@@ -77,6 +79,7 @@ export class Kashier {
     });
 
     this.customers = createCustomersResource(this.#http);
+    this.paymentLinks = createPaymentLinksResource(this.#http);
     this.sessions = createSessionsResource(this.#http, this.#credentials);
     this.orders = createOrdersResource(this.#http, this.#credentials);
     this.tokens = createTokensResource(this.#http, this.#credentials);

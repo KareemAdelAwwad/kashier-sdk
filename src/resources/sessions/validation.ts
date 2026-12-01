@@ -1,141 +1,25 @@
 import { isPlainRecord, KashierConfigError } from '../../core/errors';
-import type { ChargeCurrency } from '../../types/common';
+import {
+  requireBoolean,
+  requireChargeCurrency,
+  requireHttpUrl,
+  requirePositiveInteger,
+  requireTrimmedString,
+  serializeIsoDate,
+} from '../../core/validation';
 import type {
   CreatePaymentSessionParams,
   ListPaymentSessionsParams,
   SessionAgreementBase,
 } from './types';
 
-const VALID_CHARGE_CURRENCIES: ReadonlySet<string> = new Set<ChargeCurrency>([
-  'EGP',
-  'USD',
-  'GBP',
-  'EUR',
-]);
+export { requireTrimmedString };
 
 const VALID_SAVE_CARD_MODES: ReadonlySet<string> = new Set(['optional', 'forced']);
 const VALID_INTERACTION_SOURCES: ReadonlySet<string> = new Set(['ECOMMERCE', 'MOTO', 'RECURRING']);
 const VALID_AGREEMENT_TYPES: ReadonlySet<string> = new Set(['RECURRING', 'UNSCHEDULED']);
 
 const POSITIVE_NUMERIC_STRING_PATTERN = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
-
-const ISO_8601_DATE_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})(?:[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:[Zz]|([+-])(\d{2}):?(\d{2}))?)?$/;
-
-export function requireTrimmedString(value: unknown, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
-function requirePositiveInteger(value: unknown, fieldName: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a positive integer >= 1.`);
-  }
-  return value;
-}
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function validateHttpUrl(value: unknown, fieldName: string): string {
-  const trimmed = requireTrimmedString(value, fieldName);
-  if (
-    /\s/.test(trimmed) ||
-    hasControlChars(trimmed) ||
-    !/^https?:\/\//i.test(trimmed) ||
-    /^https?:\/\/[/\\]/i.test(trimmed)
-  ) {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
-    );
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
-    );
-  }
-  if (
-    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-    parsed.hostname.length === 0
-  ) {
-    throw new KashierConfigError(`Invalid ${fieldName}: URL protocol must be http: or https:.`);
-  }
-  return trimmed;
-}
-
-function serializeIsoDate(value: unknown, fieldName: string): string {
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) {
-      throw new KashierConfigError(`Invalid ${fieldName}: Date instance is invalid.`);
-    }
-    return value.toISOString();
-  }
-
-  const trimmed = requireTrimmedString(value, fieldName);
-  const match = ISO_8601_DATE_PATTERN.exec(trimmed);
-  if (match === null) {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a valid ISO 8601 date string or Date.`,
-    );
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const dateCheck = new Date(Date.UTC(year, month - 1, day));
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    dateCheck.getUTCFullYear() !== year ||
-    dateCheck.getUTCMonth() !== month - 1 ||
-    dateCheck.getUTCDate() !== day
-  ) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a valid ISO 8601 calendar date.`);
-  }
-
-  if (match[4] !== undefined && match[5] !== undefined) {
-    const hour = Number(match[4]);
-    const minute = Number(match[5]);
-    const second = match[6] !== undefined ? Number(match[6]) : 0;
-    if (hour > 23 || minute > 59 || second > 59) {
-      throw new KashierConfigError(`Invalid ${fieldName}: time component is out of range.`);
-    }
-  }
-
-  if (match[9] !== undefined && match[10] !== undefined) {
-    const offsetHour = Number(match[9]);
-    const offsetMinute = Number(match[10]);
-    if (offsetHour > 23 || offsetMinute > 59) {
-      throw new KashierConfigError(`Invalid ${fieldName}: timezone offset is out of range.`);
-    }
-  }
-
-  if (Number.isNaN(Date.parse(trimmed))) {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a valid ISO 8601 date string or Date.`,
-    );
-  }
-
-  return trimmed;
-}
 
 function serializeCustomer(value: unknown): Record<string, string> {
   if (!isPlainRecord(value)) {
@@ -294,13 +178,9 @@ export function serializeCreateSessionBody<TAgreement extends SessionAgreementBa
 
   const amount = requireTrimmedString(params.amount, 'amount');
   const order = requireTrimmedString(params.order, 'order');
-
-  if (typeof params.currency !== 'string' || !VALID_CHARGE_CURRENCIES.has(params.currency)) {
-    throw new KashierConfigError("Invalid currency: must be one of 'EGP', 'USD', 'GBP', or 'EUR'.");
-  }
-
+  const currency = requireChargeCurrency(params.currency, 'currency');
   const expireAt = serializeIsoDate(params.expireAt, 'expireAt');
-  const merchantRedirect = validateHttpUrl(params.merchantRedirect, 'merchantRedirect');
+  const merchantRedirect = requireHttpUrl(params.merchantRedirect, 'merchantRedirect');
   const customer = serializeCustomer(params.customer);
 
   const type = params.type === undefined ? 'one-time' : params.type;
@@ -320,8 +200,8 @@ export function serializeCreateSessionBody<TAgreement extends SessionAgreementBa
     throw new KashierConfigError("Invalid saveCard: must be 'optional' or 'forced'.");
   }
 
-  if (params.retrieveSavedCard !== undefined && typeof params.retrieveSavedCard !== 'boolean') {
-    throw new KashierConfigError('Invalid retrieveSavedCard: must be a boolean when provided.');
+  if (params.retrieveSavedCard !== undefined) {
+    requireBoolean(params.retrieveSavedCard, 'retrieveSavedCard');
   }
 
   if (
@@ -352,7 +232,7 @@ export function serializeCreateSessionBody<TAgreement extends SessionAgreementBa
   const body: Record<string, unknown> = {
     merchantId,
     amount,
-    currency: params.currency,
+    currency,
     order,
     expireAt,
     merchantRedirect,
@@ -381,7 +261,7 @@ export function serializeCreateSessionBody<TAgreement extends SessionAgreementBa
   }
 
   if (params.serverWebhook !== undefined) {
-    body.serverWebhook = validateHttpUrl(params.serverWebhook, 'serverWebhook');
+    body.serverWebhook = requireHttpUrl(params.serverWebhook, 'serverWebhook');
   }
 
   if (params.redirectMethod !== undefined) {

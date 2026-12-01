@@ -1,4 +1,10 @@
 import { isPlainRecord, KashierConfigError } from '../../core/errors';
+import {
+  requirePathSegment,
+  requirePositiveInteger,
+  requireSortType,
+  requireTrimmedString,
+} from '../../core/validation';
 import type { ListMerchantTokensParams } from './types';
 
 export {
@@ -12,30 +18,11 @@ const EXPIRY_YEAR_REGEX = /^\d{2}(\d{2})?$/;
 const SECURITY_CODE_REGEX = /^\d{3,4}$/;
 
 export function validateCustomerReference(value: unknown, fieldName = 'customerReference'): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  return trimmed;
+  return requireTrimmedString(value, fieldName);
 }
 
 export function validateTokenPathSegment(value: unknown, fieldName = 'token'): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  if (trimmed === '.' || trimmed === '..') {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
-    );
-  }
-  return trimmed;
+  return requirePathSegment(value, fieldName, { allowSlashes: true });
 }
 
 export function validateGetCustomerTokenParams(params: unknown): {
@@ -166,13 +153,6 @@ export function serializeCreateCardTokenRequest(
   };
 }
 
-function requirePositiveInteger(value: unknown, fieldName: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a positive integer >= 1.`);
-  }
-  return value;
-}
-
 export function serializeListMerchantTokensQuery(
   params?: ListMerchantTokensParams,
 ): Record<string, number> | undefined {
@@ -191,10 +171,7 @@ export function serializeListMerchantTokensQuery(
     query.limit = requirePositiveInteger(params.limit, 'limit');
   }
   if (params.sortType !== undefined) {
-    if (params.sortType !== 1 && params.sortType !== -1) {
-      throw new KashierConfigError('Invalid sortType: must be 1 or -1.');
-    }
-    query.sortType = params.sortType;
+    query.sortType = requireSortType(params.sortType, 'sortType');
   }
 
   return Object.keys(query).length > 0 ? query : undefined;

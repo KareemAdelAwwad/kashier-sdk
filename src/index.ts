@@ -35,6 +35,33 @@ export type {
   TokenizationHashParams,
 } from './core/types';
 export type {
+  CreateCustomerParams,
+  CustomerAuditLogsParams,
+  CustomerAuditLogsResponse,
+  CustomerCommunicationChannel,
+  CustomerCustomField,
+  CustomerDetailResponse,
+  CustomerDetails,
+  CustomerListPage,
+  CustomerListResponse,
+  CustomerMessageResponse,
+  CustomerPaymentLinkRecord,
+  CustomerPaymentLinksPage,
+  CustomerPaymentLinksParams,
+  CustomerPaymentLinksResponse,
+  CustomerProfile,
+  CustomerResponse,
+  CustomerSortType,
+  CustomersResource,
+  CustomerTimelineActor,
+  CustomerTimelineEntry,
+  ExportCustomerBatchParams,
+  ExportCustomersParams,
+  ListCustomersParams,
+  UpdateCustomerParams,
+} from './resources/customers';
+export { CUSTOMER_COMMUNICATION_CHANNELS } from './resources/customers';
+export type {
   CaptureOrderParams,
   ExportTransactionsParams,
   ExportTransactionsResponse,

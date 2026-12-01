@@ -115,6 +115,7 @@ describe('Kashier client instantiation and isolation', () => {
 
     expect(Object.keys(client).sort()).toEqual([
       'crypto',
+      'customers',
       'merchantId',
       'mode',
       'orders',
@@ -124,12 +125,25 @@ describe('Kashier client instantiation and isolation', () => {
     ]);
     expect(Object.getOwnPropertyNames(client).sort()).toEqual([
       'crypto',
+      'customers',
       'merchantId',
       'mode',
       'orders',
       'sessions',
       'tokens',
       'webhooks',
+    ]);
+    expect(Object.isFrozen(client.customers)).toBe(true);
+    expect(Object.keys(client.customers).sort()).toEqual([
+      'create',
+      'delete',
+      'export',
+      'exportBatch',
+      'get',
+      'list',
+      'listAuditLogs',
+      'listPaymentLinks',
+      'update',
     ]);
     expect(Object.isFrozen(client.sessions)).toBe(true);
     expect(Object.keys(client.sessions).sort()).toEqual([
@@ -188,6 +202,7 @@ describe('Kashier client instantiation and isolation', () => {
 
     const serialized = JSON.stringify(client);
     const inspected = inspect(client, { depth: 5, showHidden: true });
+    const inspectedCustomers = inspect(client.customers, { depth: 5, showHidden: true });
     const inspectedSessions = inspect(client.sessions, { depth: 5, showHidden: true });
     const inspectedOrders = inspect(client.orders, { depth: 5, showHidden: true });
     const inspectedTokens = inspect(client.tokens, { depth: 5, showHidden: true });
@@ -196,6 +211,7 @@ describe('Kashier client instantiation and isolation', () => {
     for (const secret of [secretKey, paymentApiKey, transferApiKey]) {
       expect(serialized).not.toContain(secret);
       expect(inspected).not.toContain(secret);
+      expect(inspectedCustomers).not.toContain(secret);
       expect(inspectedSessions).not.toContain(secret);
       expect(inspectedOrders).not.toContain(secret);
       expect(inspectedTokens).not.toContain(secret);
@@ -530,6 +546,7 @@ describe('Kashier client instantiation and isolation', () => {
   it('exports the exact contract.yaml public value surface with no default singleton', () => {
     const expectedExports = [
       'CARD_BRANDS',
+      'CUSTOMER_COMMUNICATION_CHANNELS',
       'DEFAULT_REQUIRED_PAYMENT_SIGNED_FIELDS',
       'KASHIER_CHECKOUT_ORIGIN',
       'Kashier',
@@ -580,9 +597,10 @@ describe('Kashier client instantiation and isolation', () => {
       'verifyRedirectSignature',
       'verifyWebhook',
     ];
-    expect(expectedExports).toHaveLength(50);
+    expect(expectedExports).toHaveLength(51);
     expect(Object.keys(sdk).sort()).toEqual(expectedExports);
     expect('default' in sdk).toBe(false);
+    expect('createCustomersResource' in sdk).toBe(false);
     expect('createOrdersResource' in sdk).toBe(false);
     expect('createSessionsResource' in sdk).toBe(false);
     expect('createTokensResource' in sdk).toBe(false);
@@ -590,6 +608,10 @@ describe('Kashier client instantiation and isolation', () => {
     expect('createMerchantTokenOps' in sdk).toBe(false);
     expect('createPayWithTokenOp' in sdk).toBe(false);
     expect('createWebhooksResource' in sdk).toBe(false);
+    expect('requireTrimmedString' in sdk).toBe(false);
+    expect('requirePathSegment' in sdk).toBe(false);
+    expect('requireHttpUrl' in sdk).toBe(false);
+    expect('requireHttpsUrl' in sdk).toBe(false);
     expect('HttpClient' in sdk).toBe(false);
     expect('MerchantCredentials' in sdk).toBe(false);
   });

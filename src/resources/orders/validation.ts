@@ -1,4 +1,15 @@
 import { isPlainRecord, KashierConfigError } from '../../core/errors';
+import {
+  requireBoolean,
+  requireNonNegativeFiniteNumber,
+  requirePathSegment,
+  requirePositiveFiniteNumber,
+  requirePositiveInteger,
+  requireSortType,
+  requireTrimmedString,
+  serializeIsoDate,
+  validateDateRange,
+} from '../../core/validation';
 import type {
   CaptureOrderParams,
   ExportTransactionsParams,
@@ -9,121 +20,12 @@ import type {
   VoidOrderParams,
 } from './types';
 
-const ISO_8601_DATE_PATTERN =
-  /^(\d{4})-(\d{2})-(\d{2})(?:[Tt](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,9}))?)?(?:[Zz]|([+-])(\d{2}):?(\d{2}))?)?$/;
-
-const HAS_TIMEZONE_PATTERN = /(?:[Zz]|[+-]\d{2}:?\d{2})$/;
+export { requireTrimmedString };
 
 const MAX_SEARCH_LENGTH = 100;
 
-export function requireTrimmedString(value: unknown, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
 export function requirePathId(value: unknown, fieldName: string): string {
-  const trimmed = requireTrimmedString(value, fieldName);
-  if (trimmed === '.' || trimmed === '..') {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
-    );
-  }
-  return trimmed;
-}
-
-function requirePositiveFiniteAmount(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
-    throw new KashierConfigError('Invalid amount: must be a finite number > 0.');
-  }
-  return value;
-}
-
-function requirePositiveInteger(value: unknown, fieldName: string): number {
-  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a positive integer >= 1.`);
-  }
-  return value;
-}
-
-function serializeIsoDate(value: unknown, fieldName: string): string {
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) {
-      throw new KashierConfigError(`Invalid ${fieldName}: Date instance is invalid.`);
-    }
-    return value.toISOString();
-  }
-
-  const trimmed = requireTrimmedString(value, fieldName);
-  const match = ISO_8601_DATE_PATTERN.exec(trimmed);
-  if (match === null) {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a valid ISO 8601 date string or Date.`,
-    );
-  }
-
-  const year = Number(match[1]);
-  const month = Number(match[2]);
-  const day = Number(match[3]);
-  const dateCheck = new Date(Date.UTC(year, month - 1, day));
-  if (
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > 31 ||
-    dateCheck.getUTCFullYear() !== year ||
-    dateCheck.getUTCMonth() !== month - 1 ||
-    dateCheck.getUTCDate() !== day
-  ) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a valid ISO 8601 calendar date.`);
-  }
-
-  if (match[4] !== undefined && match[5] !== undefined) {
-    const hour = Number(match[4]);
-    const minute = Number(match[5]);
-    const second = match[6] !== undefined ? Number(match[6]) : 0;
-    if (hour > 23 || minute > 59 || second > 59) {
-      throw new KashierConfigError(`Invalid ${fieldName}: time component is out of range.`);
-    }
-  }
-
-  if (match[9] !== undefined && match[10] !== undefined) {
-    const offsetHour = Number(match[9]);
-    const offsetMinute = Number(match[10]);
-    if (offsetHour > 23 || offsetMinute > 59) {
-      throw new KashierConfigError(`Invalid ${fieldName}: timezone offset is out of range.`);
-    }
-  }
-
-  if (Number.isNaN(Date.parse(trimmed))) {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a valid ISO 8601 date string or Date.`,
-    );
-  }
-
-  return trimmed;
-}
-
-function parseIsoForRangeComparison(iso: string): number {
-  const hasTime = iso.includes('T') || iso.includes('t');
-  const normalized = hasTime && !HAS_TIMEZONE_PATTERN.test(iso) ? `${iso}Z` : iso;
-  return Date.parse(normalized);
-}
-
-function validateDateRange(startDate: string | undefined, endDate: string | undefined): void {
-  if (startDate === undefined || endDate === undefined) {
-    return;
-  }
-  const startMs = parseIsoForRangeComparison(startDate);
-  const endMs = parseIsoForRangeComparison(endDate);
-  if (!Number.isNaN(startMs) && !Number.isNaN(endMs) && startMs > endMs) {
-    throw new KashierConfigError('Invalid date range: startDate must not be after endDate.');
-  }
+  return requirePathSegment(value, fieldName, { allowSlashes: true });
 }
 
 function serializeAmountFilter(
@@ -131,10 +33,8 @@ function serializeAmountFilter(
   fieldName: string,
 ): { readonly raw: string; readonly numeric: number } {
   if (typeof value === 'number') {
-    if (!Number.isFinite(value) || value < 0) {
-      throw new KashierConfigError(`Invalid ${fieldName}: must be a finite number >= 0.`);
-    }
-    return { raw: String(value), numeric: value };
+    const numeric = requireNonNegativeFiniteNumber(value, fieldName);
+    return { raw: String(numeric), numeric };
   }
   if (typeof value === 'string') {
     const trimmed = requireTrimmedString(value, fieldName);
@@ -213,10 +113,7 @@ export function serializeListTransactionsQuery(
     query.sortBy = requireTrimmedString(params.sortBy, 'sortBy');
   }
   if (params.sortType !== undefined) {
-    if (params.sortType !== 1 && params.sortType !== -1) {
-      throw new KashierConfigError('Invalid sortType: must be 1 or -1.');
-    }
-    query.sortType = params.sortType;
+    query.sortType = requireSortType(params.sortType, 'sortType');
   }
   if (params.limit !== undefined) {
     query.limit = requirePositiveInteger(params.limit, 'limit');
@@ -306,7 +203,7 @@ export function serializeFepTransactionBody(
 
   const transaction: Record<string, unknown> = {};
   if (params?.amount !== undefined) {
-    transaction.amount = requirePositiveFiniteAmount(params.amount);
+    transaction.amount = requirePositiveFiniteNumber(params.amount, 'amount');
   }
   if (params?.targetTransactionId !== undefined) {
     transaction.targetTransactionId = requireTrimmedString(
@@ -330,15 +227,12 @@ export function serializeCaptureBody(params?: CaptureOrderParams): Record<string
 
   const transaction: Record<string, unknown> = {};
   if (params?.amount !== undefined) {
-    transaction.amount = requirePositiveFiniteAmount(params.amount);
+    transaction.amount = requirePositiveFiniteNumber(params.amount, 'amount');
   }
 
   const body: Record<string, unknown> = { apiOperation: 'CAPTURE', transaction };
   if (params?.autoVoid !== undefined) {
-    if (typeof params.autoVoid !== 'boolean') {
-      throw new KashierConfigError('Invalid autoVoid: must be a boolean.');
-    }
-    body.autoVoid = params.autoVoid;
+    body.autoVoid = requireBoolean(params.autoVoid, 'autoVoid');
   }
   return body;
 }

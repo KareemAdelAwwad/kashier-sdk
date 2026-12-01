@@ -10,6 +10,11 @@ import type {
   ResolvedClientConfig,
   ResponseType,
 } from './types';
+import {
+  requireNonNegativeInteger,
+  requirePositiveFiniteNumber,
+  requireTrimmedString,
+} from './validation';
 
 export const DEFAULT_TIMEOUT_MS = 15_000;
 export const DEFAULT_MAX_RETRIES = 2;
@@ -149,17 +154,6 @@ export async function buildRequestHeaders(params: BuildRequestHeadersParams): Pr
   return headers;
 }
 
-function requireTrimmedString(value: unknown, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
 /**
  * Validates and normalizes `KashierConfig` on client instantiation.
  * Trims all string credentials before checking non-empty or `ksk_test_`/`ksk_live_` mode prefix,
@@ -195,15 +189,14 @@ export function validateConfig(config: KashierConfig): ValidatedClientConfig {
     transferApiKey = requireTrimmedString(config.transferApiKey, 'transferApiKey');
   }
 
-  const timeoutMs = config.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  if (typeof timeoutMs !== 'number' || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
-    throw new KashierConfigError('Invalid timeoutMs: must be a finite positive number.');
-  }
-
-  const maxRetries = config.maxRetries ?? DEFAULT_MAX_RETRIES;
-  if (typeof maxRetries !== 'number' || !Number.isInteger(maxRetries) || maxRetries < 0) {
-    throw new KashierConfigError('Invalid maxRetries: must be a non-negative integer.');
-  }
+  const timeoutMs = requirePositiveFiniteNumber(
+    config.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    'timeoutMs',
+  );
+  const maxRetries = requireNonNegativeInteger(
+    config.maxRetries ?? DEFAULT_MAX_RETRIES,
+    'maxRetries',
+  );
 
   const fetchImpl =
     config.fetch ??

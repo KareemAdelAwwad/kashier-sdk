@@ -1,6 +1,14 @@
 import { isPlainRecord, KashierConfigError } from '../../core/errors';
 import type { KashierMode } from '../../core/types';
+import {
+  requireBoolean,
+  requireHttpsUrl,
+  requirePathSegment,
+  requireTrimmedString,
+} from '../../core/validation';
 import type { CreateWebhookParams, TestWebhookParams, UpdateWebhookParams } from './types';
+
+export { requireHttpsUrl, requireTrimmedString };
 
 const FORBIDDEN_HEADER_KEYS: ReadonlySet<string> = new Set([
   '__proto__',
@@ -8,65 +16,8 @@ const FORBIDDEN_HEADER_KEYS: ReadonlySet<string> = new Set([
   'prototype',
 ]);
 
-export function requireTrimmedString(value: unknown, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function requirePathId(value: unknown, fieldName: string): string {
-  const trimmed = requireTrimmedString(value, fieldName);
-  if (trimmed === '.' || trimmed === '..') {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: path traversal segments "." and ".." are not allowed.`,
-    );
-  }
-  if (hasControlChars(trimmed)) {
-    throw new KashierConfigError(`Invalid ${fieldName}: control characters are not allowed.`);
-  }
-  try {
-    encodeURIComponent(trimmed);
-  } catch {
-    throw new KashierConfigError(`Invalid ${fieldName}: contains invalid Unicode.`);
-  }
-  return trimmed;
-}
-
-export function requireHttpsUrl(value: unknown, fieldName: string): string {
-  const trimmed = requireTrimmedString(value, fieldName);
-  if (
-    /\s/.test(trimmed) ||
-    hasControlChars(trimmed) ||
-    !/^https:\/\//i.test(trimmed) ||
-    /^https:\/\/[/\\]/i.test(trimmed)
-  ) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a valid https:// URL.`);
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a valid https:// URL.`);
-  }
-  if (parsed.protocol !== 'https:' || parsed.hostname.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a valid https:// URL.`);
-  }
-  return trimmed;
+  return requirePathSegment(value, fieldName, { allowSlashes: true });
 }
 
 function requireEvents(value: unknown): string[] {
@@ -83,13 +34,6 @@ function requireEvents(value: unknown): string[] {
 function requireMode(value: unknown): KashierMode {
   if (value !== 'test' && value !== 'live') {
     throw new KashierConfigError("Invalid mode: must be 'test' or 'live'.");
-  }
-  return value;
-}
-
-function requireBoolean(value: unknown, fieldName: string): boolean {
-  if (typeof value !== 'boolean') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a boolean.`);
   }
   return value;
 }

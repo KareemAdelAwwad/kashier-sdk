@@ -1,15 +1,13 @@
 import { isPlainRecord, KashierConfigError } from '../../core/errors';
-import type { ChargeCurrency } from '../../types/common';
+import {
+  requireBoolean,
+  requireChargeCurrency,
+  requireHttpUrl,
+  requireTrimmedString,
+} from '../../core/validation';
 
 const SECURITY_CODE_REGEX = /^\d{3,4}$/;
 const POSITIVE_NUMERIC_STRING_REGEX = /^(?:\d+(?:\.\d+)?|\.\d+)$/;
-
-const VALID_CHARGE_CURRENCIES: ReadonlySet<string> = new Set<ChargeCurrency>([
-  'EGP',
-  'USD',
-  'GBP',
-  'EUR',
-]);
 
 function rejectCcvTokenRecursively(value: unknown, seen: WeakSet<object>): void {
   if (typeof value !== 'object' || value === null || seen.has(value)) {
@@ -35,56 +33,6 @@ function rejectCcvTokenRecursively(value: unknown, seen: WeakSet<object>): void 
   }
 }
 
-function requireNonEmptyString(value: unknown, fieldName: string): string {
-  if (typeof value !== 'string') {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    throw new KashierConfigError(`Invalid ${fieldName}: must be a non-empty string.`);
-  }
-  return trimmed;
-}
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function validateHttpUrl(value: unknown, fieldName: string): string {
-  const trimmed = requireNonEmptyString(value, fieldName);
-  if (
-    /\s/.test(trimmed) ||
-    hasControlChars(trimmed) ||
-    !/^https?:\/\//i.test(trimmed) ||
-    /^https?:\/\/[/\\]/i.test(trimmed)
-  ) {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
-    );
-  }
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new KashierConfigError(
-      `Invalid ${fieldName}: must be a raw, valid http:// or https:// URL.`,
-    );
-  }
-  if (
-    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-    parsed.hostname.length === 0
-  ) {
-    throw new KashierConfigError(`Invalid ${fieldName}: URL protocol must be http: or https:.`);
-  }
-  return trimmed;
-}
-
 function validateInstallments(value: unknown): Record<string, string> {
   if (!isPlainRecord(value)) {
     throw new KashierConfigError(
@@ -102,17 +50,17 @@ function validateInstallments(value: unknown): Record<string, string> {
     throw new KashierConfigError('Invalid installments: must specify either planId or plandId.');
   }
   if (hasPlanId) {
-    return { planId: requireNonEmptyString(value.planId, 'installments.planId') };
+    return { planId: requireTrimmedString(value.planId, 'installments.planId') };
   }
-  return { plandId: requireNonEmptyString(value.plandId, 'installments.plandId') };
+  return { plandId: requireTrimmedString(value.plandId, 'installments.plandId') };
 }
 
 function validateConnectedAccount(value: unknown): { readonly merchantId: string } {
   if (typeof value === 'string') {
-    return { merchantId: requireNonEmptyString(value, 'connectedAccount') };
+    return { merchantId: requireTrimmedString(value, 'connectedAccount') };
   }
   if (isPlainRecord(value)) {
-    return { merchantId: requireNonEmptyString(value.merchantId, 'connectedAccount.merchantId') };
+    return { merchantId: requireTrimmedString(value.merchantId, 'connectedAccount.merchantId') };
   }
   throw new KashierConfigError(
     'Invalid connectedAccount: expected a non-empty string MID or { merchantId } object.',
@@ -125,19 +73,16 @@ function validateReconciliation(value: unknown): Record<string, unknown> | undef
   }
   const out: Record<string, unknown> = {};
   if (value.webhookUrl !== undefined) {
-    out.webhookUrl = validateHttpUrl(value.webhookUrl, 'reconciliation.webhookUrl');
+    out.webhookUrl = requireHttpUrl(value.webhookUrl, 'reconciliation.webhookUrl');
   }
   if (value.merchantRedirect !== undefined) {
-    out.merchantRedirect = validateHttpUrl(
+    out.merchantRedirect = requireHttpUrl(
       value.merchantRedirect,
       'reconciliation.merchantRedirect',
     );
   }
   if (value.redirect !== undefined) {
-    if (typeof value.redirect !== 'boolean') {
-      throw new KashierConfigError('Invalid reconciliation.redirect: must be a boolean.');
-    }
-    out.redirect = value.redirect;
+    out.redirect = requireBoolean(value.redirect, 'reconciliation.redirect');
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -163,12 +108,12 @@ export function serializePayWithTokenRequest(
 
   rejectCcvTokenRecursively(params, new WeakSet<object>());
 
-  const cardToken = requireNonEmptyString(params.cardToken, 'cardToken');
+  const cardToken = requireTrimmedString(params.cardToken, 'cardToken');
 
   if (!isPlainRecord(params.order)) {
     throw new KashierConfigError('Invalid order: expected a plain object.');
   }
-  const orderReference = requireNonEmptyString(params.order.reference, 'order.reference');
+  const orderReference = requireTrimmedString(params.order.reference, 'order.reference');
 
   if (typeof params.order.amount !== 'string') {
     throw new KashierConfigError(
@@ -187,23 +132,17 @@ export function serializePayWithTokenRequest(
     );
   }
 
-  const rawCurrency = params.order.currency;
-  if (typeof rawCurrency !== 'string' || !VALID_CHARGE_CURRENCIES.has(rawCurrency)) {
-    throw new KashierConfigError(
-      "Invalid order.currency: must be one of 'EGP', 'USD', 'GBP', or 'EUR'.",
-    );
-  }
-  const orderCurrency = rawCurrency;
+  const orderCurrency = requireChargeCurrency(params.order.currency, 'order.currency');
 
   let orderDescription: string | undefined;
   if (params.order.description !== undefined) {
-    orderDescription = requireNonEmptyString(params.order.description, 'order.description');
+    orderDescription = requireTrimmedString(params.order.description, 'order.description');
   }
 
   if (!isPlainRecord(params.customer)) {
     throw new KashierConfigError('Invalid customer: expected a plain object.');
   }
-  const customerReference = requireNonEmptyString(params.customer.reference, 'customer.reference');
+  const customerReference = requireTrimmedString(params.customer.reference, 'customer.reference');
 
   const interactionSource = params.interactionSource;
   let securityCode: string | undefined;
@@ -225,10 +164,8 @@ export function serializePayWithTokenRequest(
       );
     }
 
-    if (params.enable3DS !== undefined && typeof params.enable3DS !== 'boolean') {
-      throw new KashierConfigError('Invalid enable3DS: must be a boolean when provided.');
-    }
-    enable3DS = params.enable3DS ?? true;
+    enable3DS =
+      params.enable3DS !== undefined ? requireBoolean(params.enable3DS, 'enable3DS') : true;
 
     if (params.installments !== undefined) {
       installments = validateInstallments(params.installments);
@@ -261,7 +198,7 @@ export function serializePayWithTokenRequest(
         `Invalid agreement: MIT (${interactionSource}) recurring charges require agreement: { id }.`,
       );
     }
-    agreement = { id: requireNonEmptyString(params.agreement.id, 'agreement.id') };
+    agreement = { id: requireTrimmedString(params.agreement.id, 'agreement.id') };
 
     if (params.securityCode !== undefined) {
       throw new KashierConfigError(
@@ -287,7 +224,7 @@ export function serializePayWithTokenRequest(
 
   let origin: string | undefined;
   if (params.origin !== undefined) {
-    origin = requireNonEmptyString(params.origin, 'origin');
+    origin = requireTrimmedString(params.origin, 'origin');
   }
 
   let connectedAccount: { readonly merchantId: string } | undefined;
@@ -310,7 +247,7 @@ export function serializePayWithTokenRequest(
 
   const timestamp =
     params.timestamp !== undefined
-      ? requireNonEmptyString(params.timestamp, 'timestamp')
+      ? requireTrimmedString(params.timestamp, 'timestamp')
       : new Date().toISOString();
 
   const cardBody: Record<string, unknown> = {
